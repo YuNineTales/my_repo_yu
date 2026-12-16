@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>블록 편집기</title>
+<meta name="claude:search" content="노션처럼 블록을 쌓아 HTML 문서를 만드는 시각적 편집기. 슬래시 메뉴로 제목, 목록, 표, 이미지, 버튼 블록을 넣고, 중괄호 두 개로 DB 값이 들어갈 파라미터 자리를 끼워 넣은 뒤 샘플 값으로 미리보기하고 HTML 템플릿으로 내보낸다. 나모 웹에디터 같은 WYSIWYG 템플릿 편집기.">
+<!-- 폐쇄망: 외부 폰트·CDN·네트워크 요청 없음. 같은 폴더의 html-autoindent.js, param-template.js 사용 -->
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#191919);--side:light-dark(#f7f7f5,#202020);--ink:light-dark(#37352f,#e6e6e4);--mute:light-dark(#787774,#9b9b9b);
+--line:light-dark(#e9e9e7,#2f2f2f);--hover:light-dark(#efefed,#2c2c2c);--acc:#2383e2;
+--pm-bg:light-dark(#efe7ff,#3a2d5c);--pm-ink:light-dark(#5b2fc9,#cbb6ff);--warn:#d44c47;
+--callout:light-dark(#f1f1ef,#262626);--callout-warn:light-dark(#fbf3db,#3b3520);--callout-ok:light-dark(#edf3ec,#1f3325);
+--code:light-dark(#f7f6f3,#262626);--menu:light-dark(#ffffff,#252525);--shadow:0 6px 24px rgb(15 15 15/.16),0 0 0 1px rgb(15 15 15/.06)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+
+/* 상단 */
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 14px;border-bottom:1px solid var(--line)}
+.top .name{font-weight:600;font-size:15px;margin-right:auto;display:flex;align-items:center;gap:8px}
+.top .name span{color:var(--mute);font-weight:400;font-size:13px}
+.seg{display:inline-flex;background:var(--hover);border-radius:8px;padding:3px}
+.seg button{border:0;background:none;border-radius:6px;padding:5px 12px;min-height:34px;font-size:14px;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0/.12)}
+.tb{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:5px 11px;min-height:36px;font-size:14px}
+.tb:hover{background:var(--hover)}
+.tb.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+input[type=file]{display:none}
+
+/* 본문 + 사이드 */
+.app{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,3fr) minmax(0,2fr)}.side{border-left:0!important;border-top:1px solid var(--line)}}
+#page{overflow:auto;position:relative}
+.doc{max-width:760px;margin:0 auto;padding:48px 56px 40vh}
+@media(max-width:600px){.doc{padding:28px 16px 40vh 34px}}
+#title{font-size:38px;line-height:1.2;font-weight:700;border:0;outline:0;background:none;width:100%;padding:0;margin:0 0 18px}
+#title::placeholder{color:var(--line)}
+#preview{display:none;width:100%;height:100%;border:0;background:#fff}
+body.pv #preview{display:block}body.pv .doc{display:none}
+
+/* 블록 */
+.blk{position:relative;display:flex;align-items:flex-start;margin:1px 0;border-radius:4px}
+.blk.drop-b{box-shadow:0 -2px 0 var(--acc)}.blk.drop-a{box-shadow:0 2px 0 var(--acc)}
+.gut{position:absolute;left:-50px;top:3px;display:flex;gap:1px;opacity:0;transition:opacity .1s}
+.blk:hover>.gut,.blk:focus-within>.gut{opacity:1}
+@media(hover:none){.gut{opacity:.55}}
+@media(max-width:600px){.gut{left:-32px;flex-direction:column}}
+.gut button{width:24px;height:24px;border:0;background:none;border-radius:4px;color:var(--mute);font-size:16px;line-height:1;padding:0;display:grid;place-items:center}
+.gut button:hover{background:var(--hover)}
+.gut .drag{cursor:grab;font-size:13px;letter-spacing:-2px}
+.body{flex:1;min-width:0}
+.ed{outline:0;padding:3px 2px;min-height:1.6em;white-space:pre-wrap;overflow-wrap:anywhere}
+.ed:empty::before{content:attr(data-ph);color:var(--mute);opacity:.6;pointer-events:none}
+.ed.fresh:not(:focus):empty::before{content:''}
+.t-h1{font-size:1.875em;font-weight:700;line-height:1.3;margin-top:1.1em}
+.t-h2{font-size:1.5em;font-weight:700;line-height:1.3;margin-top:.9em}
+.t-h3{font-size:1.25em;font-weight:600;line-height:1.3;margin-top:.6em}
+.li{display:flex;gap:6px}.li::before{flex:none;width:22px;text-align:center}
+.li-b::before{content:'•';font-size:1.3em;line-height:1.25}
+.li-n::before{content:attr(data-n) '.';}
+.li .ed{flex:1}
+.t-q{border-left:3px solid currentColor;padding-left:14px}
+.callout{display:flex;gap:10px;padding:14px 16px;border-radius:6px;background:var(--callout)}
+.callout.warn{background:var(--callout-warn)}.callout.ok{background:var(--callout-ok)}
+.callout .ed{flex:1}
+.callout i{font-style:normal;flex:none;width:6px;border-radius:3px;background:var(--mute);opacity:.5}
+.callout.warn i{background:#cb912f;opacity:1}.callout.ok i{background:#448361;opacity:1}
+hr.dv{border:0;border-top:1px solid var(--line);margin:14px 0}
+.sel{outline:0;border-radius:4px;padding:2px 0}.sel:focus{background:rgb(35 131 226/.14)}
+pre.ed{font:14px/1.55 ui-monospace,Menlo,Consolas,"D2Coding",monospace;background:var(--code);padding:14px 16px;border-radius:6px;white-space:pre;overflow:auto}
+.ed b{font-weight:700}.ed code,.cell code{font:.88em ui-monospace,monospace;background:var(--code);color:var(--warn);padding:1px 4px;border-radius:3px}
+.ed a{color:inherit;text-decoration:underline;text-decoration-color:var(--mute)}
+
+/* 파라미터 칩 */
+.pm{display:inline-block;background:var(--pm-bg);color:var(--pm-ink);border-radius:4px;padding:0 5px;margin:0 1px;font-size:.9em;font-weight:500;line-height:1.5;white-space:nowrap;cursor:default;user-select:all}
+.pm.undef{box-shadow:inset 0 0 0 1px var(--warn);color:var(--warn)}
+body.vals .pm{font-size:0;padding:0 4px}body.vals .pm::after{content:attr(data-v);font-size:14px}
+body.vals .pm[data-v=""]::after{content:'(' attr(data-p) ')';opacity:.7}
+
+/* 이미지·버튼·표 */
+.img{border-radius:6px}
+.img img{display:block;max-width:100%;border-radius:4px}
+.img .ph{display:grid;place-items:center;gap:8px;padding:26px 16px;background:var(--hover);border-radius:6px;color:var(--mute);text-align:center;font-size:14px}
+.opts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:13px;color:var(--mute)}
+.opts input,.opts select{border:1px solid var(--line);background:var(--bg);border-radius:5px;padding:4px 8px;font-size:13px;min-height:32px}
+.opts input[type=text]{flex:1 1 180px}
+.opts button{border:1px solid var(--line);background:var(--bg);border-radius:5px;padding:4px 10px;min-height:32px;font-size:13px}
+.blk:not(:focus-within) .opts.auto{display:none}
+.cap{font-size:14px;color:var(--mute)}
+.btnb{display:inline-block;background:var(--acc);color:#fff;border-radius:6px;padding:7px 16px;min-width:90px}
+.btnb.outline{background:none;color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.btnb .ed{padding:0;min-height:0}
+.btnb .pm{background:rgb(255 255 255/.25);color:inherit}
+.tbl{overflow-x:auto}
+.tbl table{border-collapse:collapse;width:100%;font-size:15px}
+.tbl td{border:1px solid var(--line);padding:0;vertical-align:top;min-width:80px}
+.tbl tr.hd td{background:var(--side);font-weight:600}
+.tbl .ed{padding:6px 9px}
+
+/* 사이드 패널 */
+.side{background:var(--side);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;gap:2px;padding:8px 10px 0;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;padding:8px 12px;font-size:14px;color:var(--mute);border-bottom:2px solid transparent;min-height:40px}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--ink);font-weight:600}
+.pane{flex:1;overflow:auto;padding:14px}
+.pane[hidden]{display:none}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.fld{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:6px 9px;font-size:14px;min-height:36px;width:100%}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 12px}
+.hint code{font:12px ui-monospace,monospace;background:var(--hover);padding:1px 4px;border-radius:3px}
+.pcard{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:8px;display:grid;gap:6px}
+.pcard.undef{border-color:var(--warn)}
+.pcard .h{display:flex;align-items:center;gap:6px}
+.pcard .h input{font-weight:600;color:var(--pm-ink);border:0;background:none;padding:2px 0;flex:1;font-size:14px;min-height:30px}
+.badge{font-size:12px;color:var(--mute);white-space:nowrap}
+.badge.w{color:var(--warn);font-weight:600}
+.mini{border:1px solid var(--line);background:var(--bg);border-radius:5px;font-size:12px;padding:3px 8px;min-height:30px}
+.mini:hover{background:var(--hover)}
+.mini.x{border-color:transparent;color:var(--mute)}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;margin:4px 0 12px;min-height:32px}
+.chk input{width:18px;height:18px}
+pre.code{margin:8px 0 0;background:#1d2125;color:#e6e9ec;font:12.5px/1.6 ui-monospace,Menlo,Consolas,monospace;padding:12px;border-radius:8px;overflow:auto;white-space:pre;max-height:none}
+pre.code .t{color:#ff8a80}pre.code .a{color:#f0b45a}pre.code .v{color:#8fd8a5}pre.code .c,pre.code .d{color:#8a96a1}
+pre.code .p{background:#4a3a7a;color:#e3d7ff;border-radius:3px}
+
+/* 메뉴·툴바 */
+.menu{position:fixed;z-index:20;background:var(--menu);border-radius:8px;box-shadow:var(--shadow);padding:6px;min-width:230px;max-height:340px;overflow:auto;font-size:14px}
+.menu[hidden]{display:none}
+.menu .grp{font-size:12px;color:var(--mute);padding:6px 8px 4px}
+.menu .it{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;padding:6px 8px;border-radius:5px;min-height:38px}
+.menu .it.on,.menu .it:hover{background:var(--hover)}
+.menu .ic{width:30px;height:30px;flex:none;border:1px solid var(--line);border-radius:5px;display:grid;place-items:center;font-size:13px;font-weight:600;background:var(--bg)}
+.menu .it small{display:block;color:var(--mute);font-size:12px}
+.menu .none{padding:8px;color:var(--mute)}
+.bubble{position:fixed;z-index:21;display:flex;align-items:center;background:var(--menu);border-radius:7px;box-shadow:var(--shadow);padding:3px}
+.bubble[hidden]{display:none}
+.bubble button{border:0;background:none;min-width:34px;height:34px;border-radius:5px;font-size:14px}
+.bubble button:hover{background:var(--hover)}
+.bubble .sep{width:1px;height:20px;background:var(--line);margin:0 3px}
+.bubble input{border:0;outline:0;background:none;width:240px;padding:4px 8px;font-size:14px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#2f2f2f;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="name">블록 편집기 <span>{{파라미터}} 템플릿</span></div>
+  <div class="seg" role="group" aria-label="보기 방식">
+    <button id="mEdit" aria-pressed="true">편집</button>
+    <button id="mPrev" aria-pressed="false">미리보기</button>
+  </div>
+  <button class="tb" id="undo" title="실행 취소 (Ctrl+Z)">되돌리기</button>
+  <button class="tb" id="redo" title="다시 실행 (Ctrl+Shift+Z)">다시</button>
+  <button class="tb" id="newDoc">새 문서</button>
+  <label class="tb" for="file" style="display:inline-flex;align-items:center;cursor:pointer">불러오기</label>
+  <input type="file" id="file" accept=".html,.htm,.json">
+  <button class="tb" id="saveJson" title="블록 구조와 파라미터를 .json으로 저장">저장(.json)</button>
+  <button class="tb pri" id="copyHtml">HTML 복사</button>
+</div>
+
+<div class="app">
+  <main id="page">
+    <div class="doc">
+      <input id="title" placeholder="제목 없음" aria-label="문서 제목" autocomplete="off">
+      <div id="blocks"></div>
+    </div>
+    <iframe id="preview" sandbox="" title="미리보기"></iframe>
+  </main>
+  <aside class="side">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tP" aria-selected="true" aria-controls="paneP">파라미터</button>
+      <button role="tab" id="tH" aria-selected="false" aria-controls="paneH">HTML</button>
+    </div>
+    <section class="pane" id="paneP" role="tabpanel">
+      <div class="row">
+        <input class="fld" id="newName" placeholder="새 파라미터 이름 (예: titleName)" style="flex:1" autocomplete="off">
+        <button class="mini" id="addParam" style="min-height:36px">추가</button>
+      </div>
+      <p class="hint">본문에서 <code>{{</code>를 입력하면 목록이 뜬다. 샘플 값은 미리보기에만 쓰이고, 내보낸 HTML에는 <code>{{이름}}</code>이 그대로 남는다.</p>
+      <label class="chk"><input type="checkbox" id="showVals"> 본문에 샘플 값으로 보기</label>
+      <div id="plist"></div>
+    </section>
+    <section class="pane" id="paneH" role="tabpanel" hidden>
+      <div class="seg" role="group" aria-label="HTML 종류">
+        <button id="hTpl" aria-pressed="true">템플릿</button>
+        <button id="hVal" aria-pressed="false">값 적용</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="fullDoc" checked> 전체 문서(&lt;html&gt;, 기본 스타일 포함)</label>
+      <div class="row">
+        <button class="mini" id="copy2">복사</button>
+        <button class="mini" id="dl">다운로드(.html)</button>
+      </div>
+      <pre class="code" id="code"></pre>
+    </section>
+  </aside>
+</div>
+
+<div class="menu" id="menu" hidden role="listbox"></div>
+<div class="bubble" id="bubble" hidden>
+  <div id="bBtns" style="display:flex;align-items:center">
+    <button data-c="bold" title="굵게 (Ctrl+B)"><b>B</b></button>
+    <button data-c="italic" title="기울임 (Ctrl+I)"><i>I</i></button>
+    <button data-c="underline" title="밑줄 (Ctrl+U)"><u>U</u></button>
+    <button data-c="strikeThrough" title="취소선"><s>S</s></button>
+    <button data-c="code" title="인라인 코드" style="font-family:monospace">&lt;&gt;</button>
+    <span class="sep"></span>
+    <button data-c="link" title="링크">링크</button>
+    <button data-c="param" title="선택한 글자를 파라미터로">{{ }}</button>
+  </div>
+  <input id="bLink" hidden placeholder="주소 입력 후 Enter ({{파라미터}} 가능)">
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="./html-autoindent.js"></script>
+<script src="./param-template.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const PT = window.ParamTemplate, HA = window.HtmlAutoIndent;
+const KEY = 'blockeditor.doc.v1';
+const TEXTY = ['text','h1','h2','h3','bullet','number','quote','callout'];
+const PH = {text:"'/' 를 입력해 블록 추가, '{{' 로 파라미터",h1:'제목 1',h2:'제목 2',h3:'제목 3',bullet:'목록',number:'목록',quote:'인용',callout:'내용을 입력하세요'};
+const TYPES = [
+  {t:'text',l:'텍스트',d:'일반 문단',i:'T',k:'text p 문단 텍스트'},
+  {t:'h1',l:'제목 1',d:'큰 제목',i:'H1',k:'h1 heading 제목'},
+  {t:'h2',l:'제목 2',d:'중간 제목',i:'H2',k:'h2 heading 제목'},
+  {t:'h3',l:'제목 3',d:'작은 제목',i:'H3',k:'h3 heading 제목'},
+  {t:'bullet',l:'글머리 목록',d:'• 순서 없는 목록',i:'•',k:'ul bullet list 목록 글머리'},
+  {t:'number',l:'번호 목록',d:'1. 순서 있는 목록',i:'1.',k:'ol number list 번호 목록'},
+  {t:'quote',l:'인용',d:'인용 문구',i:'"',k:'quote blockquote 인용'},
+  {t:'callout',l:'콜아웃',d:'강조 상자',i:'!',k:'callout 강조 박스 상자 콜아웃'},
+  {t:'divider',l:'구분선',d:'가로줄',i:'—',k:'hr divider 구분선 줄'},
+  {t:'image',l:'이미지',d:'주소, 파일, {{파라미터}}',i:'IMG',k:'image img 이미지 사진 그림'},
+  {t:'button',l:'버튼',d:'링크 버튼',i:'BTN',k:'button link 버튼 링크'},
+  {t:'table',l:'표',d:'행과 열',i:'TBL',k:'table 표 테이블'},
+  {t:'code',l:'코드',d:'코드 블록',i:'</>',k:'code pre 코드'},
+  {t:'@param',l:'파라미터',d:'{{이름}} 자리 넣기',i:'{ }',k:'param 파라미터 변수 {{'}
+];
+const uid = () => Math.random().toString(36).slice(2, 9);
+const escT = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const escA = s => escT(s).replace(/"/g,'&quot;');
+const store = {get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+/* ---------------- 예시 문서 ---------------- */
+const chip = n => `<span class="pm" contenteditable="false" data-p="${escA(n)}">{{${escT(n)}}}</span>`;
+function sampleDoc(){
+  const c = chip;
+  return {title:'주문 안내 메일', params:[
+    {name:'titleName',sample:'가변!',desc:'메일 제목 앞부분'},
+    {name:'customerName',sample:'홍길동',desc:'고객 이름'},
+    {name:'orderId',sample:'A-20261216-0042',desc:'주문 번호'},
+    {name:'deliveryDate',sample:'12월 18일 (금)',desc:'예상 도착일'},
+    {name:'productName',sample:'무선 키보드',desc:''},
+    {name:'quantity',sample:'1',desc:''},
+    {name:'price',sample:'59,000',desc:'숫자에 쉼표 포함'},
+    {name:'address',sample:'서울시 중구 세종대로 110',desc:''}],
+   blocks:[
+    {type:'h1',html:`${c('titleName')} 제목`},
+    {type:'text',html:`안녕하세요, <b>${c('customerName')}</b> 님. 주문하신 상품의 배송이 시작되었습니다.`},
+    {type:'callout',html:`주문 번호 ${c('orderId')} · 예상 도착일 ${c('deliveryDate')}`,props:{tone:'info'}},
+    {type:'h3',html:'주문 내역'},
+    {type:'table',props:{header:true,rows:[['상품명','수량','금액'],[c('productName'),c('quantity'),`${c('price')}원`]]}},
+    {type:'bullet',html:`배송지: ${c('address')}`},
+    {type:'bullet',html:'배송 조회는 아래 버튼에서 할 수 있습니다.'},
+    {type:'button',html:'배송 조회하기',props:{href:'https://example.com/track/{{orderId}}',style:'primary'}},
+    {type:'divider'},
+    {type:'text',html:"이 문서는 예시입니다. 빈 줄에서 <b>/</b> 를 입력해 블록을 추가하고, <b>{{</b> 를 입력해 파라미터를 넣어 보세요."}
+  ].map(b => ({id:uid(), props:{}, html:'', ...b}))};
+}
+function blankDoc(){ return {title:'', params:[], blocks:[newBlock('text')]}; }
+function newBlock(t, html){
+  const b = {id:uid(), type:t, html:html||'', props:{}};
+  if (t==='callout') b.props.tone = 'info';
+  if (t==='image') Object.assign(b.props, {src:'', alt:'', width:100, caption:''});
+  if (t==='button') { b.html = html||'버튼'; b.props.href = ''; b.props.style = 'primary'; }
+  if (t==='table') Object.assign(b.props, {header:true, rows:[['',''],['','']]});
+  if (t==='code') b.props.text = '';
+  return b;
+}
+
+/* ---------------- 인라인 HTML 정리 ---------------- */
+const INL = {b:'b',strong:'b',i:'i',em:'i',u:'u',s:'s',strike:'s',del:'s',code:'code',a:'a'};
+/** mode 'model': 편집기 저장용, 'out': 내보내기용({{이름}} 텍스트) */
+function inl(node, mode){
+  let s = '';
+  for (const n of node.childNodes){
+    if (n.nodeType === 3) { s += escT(n.data.replace(/​/g,'')); continue; }
+    if (n.nodeType !== 1) continue;
+    const tag = n.tagName.toLowerCase();
+    if (n.classList.contains('pm') && n.dataset.p) { s += mode==='out' ? '{{'+n.dataset.p+'}}' : chip(n.dataset.p); continue; }
+    if (tag === 'br') { s += '<br>'; continue; }
+    const T = INL[tag];
+    if (!T) { s += inl(n, mode); if (/^(div|p|li)$/.test(tag) && n.nextSibling) s += '<br>'; continue; }
+    const inner = inl(n, mode);
+    if (!inner) continue;
+    s += T==='a' ? `<a href="${escA(n.getAttribute('href')||'')}">${inner}</a>` : `<${T}>${inner}</${T}>`;
+  }
+  return s;
+}
+const tpl = document.createElement('template');
+function clean(html, mode){ tpl.innerHTML = html || ''; let s = inl(tpl.content, mode||'model'); return s.replace(/(<br>)+$/,''); }
+/** 텍스트 안의 {{이름}} 을 칩으로 바꾼 HTML */
+function chipify(html){
+  tpl.innerHTML = html || '';
+  const w = document.createTreeWalker(tpl.content, NodeFilter.SHOW_TEXT), list = [];
+  let n; while (n = w.nextNode()) if (!n.parentNode.closest?.('.pm') && /\{\{/.test(n.data)) list.push(n);
+  const re = /\{\{\s*([\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*)\s*\}\}/gu;
+  for (const t of list){
+    const span = document.createElement('span'); span.innerHTML = escT(t.data).replace(re, (m, p) => chip(p));
+    t.replaceWith(...span.childNodes);
+  }
+  return clean(tpl.innerHTML);
+}
+
+/* ---------------- 상태·이력 ---------------- */
+let doc, hist = [], hi = -1, pendT = null, saveT = null, panelT = null;
+let showVals = false, htmlMode = 'tpl', menuState = null, lastSel = null;
+function snapshot(){ return JSON.stringify(doc); }
+function commit(now){
+  clearTimeout(pendT);
+  const go = () => { const s = snapshot(); if (hist[hi] === s) return; hist = hist.slice(0, hi+1); hist.push(s); if (hist.length > 200) hist.shift(); hi = hist.length-1; };
+  if (now) go(); else pendT = setTimeout(go, 500);
+  clearTimeout(saveT); saveT = setTimeout(() => store.set(KEY, snapshot()), 300);
+  clearTimeout(panelT); panelT = setTimeout(refreshSide, now ? 0 : 250);
+}
+function undo(dir){
+  clearTimeout(pendT); const s = snapshot();
+  if (hist[hi] !== s) { hist = hist.slice(0, hi+1); hist.push(s); hi = hist.length-1; }
+  const ni = hi + dir; if (ni < 0 || ni >= hist.length) return;
+  hi = ni; doc = JSON.parse(hist[hi]); renderAll(); refreshSide(); store.set(KEY, hist[hi]);
+}
+const byId = id => doc.blocks.find(b => b.id === id);
+const idx = id => doc.blocks.findIndex(b => b.id === id);
+const sample = n => (doc.params.find(p => p.name === n) || {}).sample ?? '';
+const defined = n => doc.params.some(p => p.name === n);
+
+/* ---------------- 렌더링 ---------------- */
+const B = $('blocks');
+function edHTML(f, html, cls, ph, extra){
+  return `<div class="ed ${cls||''}" contenteditable="true" data-f="${f}" data-ph="${escA(ph||'')}" spellcheck="false" ${extra||''}>${html||''}</div>`;
+}
+function blockBody(b, n){
+  const t = b.type, p = b.props;
+  if (/^h[123]$/.test(t)) return edHTML('html', b.html, 't-'+t, PH[t]);
+  if (t === 'text') return edHTML('html', b.html, 'fresh', PH.text);
+  if (t === 'bullet') return `<div class="li li-b">${edHTML('html', b.html, '', PH.bullet)}</div>`;
+  if (t === 'number') return `<div class="li li-n" data-n="${n}">${edHTML('html', b.html, '', PH.number)}</div>`;
+  if (t === 'quote') return edHTML('html', b.html, 't-q', PH.quote);
+  if (t === 'callout') return `<div class="callout ${p.tone==='warn'?'warn':p.tone==='ok'?'ok':''}"><i></i>${edHTML('html', b.html, '', PH.callout)}</div>`;
+  if (t === 'divider') return `<div class="sel" tabindex="0" aria-label="구분선"><hr class="dv"></div>`;
+  if (t === 'code') return `<pre class="ed code" contenteditable="true" data-f="code" spellcheck="false" data-ph="코드">${escT(p.text||'')}</pre>`;
+  if (t === 'image'){
+    const src = p.src || '', shown = PT.render(src, values(), {missing:'keep'});
+    const ok = src && !/\{\{/.test(shown);
+    const pic = ok ? `<img src="${escA(shown)}" alt="${escA(p.alt||'')}" style="width:${p.width||100}%">`
+      : `<div class="ph">${src ? `이미지 주소에 값이 없는 파라미터가 있다<br><b>${escT(src.slice(0,120))}</b>` : '이미지 주소를 넣거나 파일을 고른다'}</div>`;
+    return `<div class="img sel" tabindex="0">${pic}</div>
+      ${edHTML('caption', p.caption, 'cap', '설명 (선택)')}
+      <div class="opts${src?' auto':''}">
+        <input type="text" data-o="src" value="${escA(src.startsWith('data:')?'(업로드한 파일)':src)}" placeholder="이미지 주소 또는 {{imageUrl}}">
+        <button data-a="pick">파일 선택</button>
+        <input type="text" data-o="alt" value="${escA(p.alt||'')}" placeholder="대체 텍스트" style="flex:1 1 120px">
+        <select data-o="width" aria-label="너비">${[25,50,75,100].map(w=>`<option value="${w}"${+p.width===w?' selected':''}>너비 ${w}%</option>`).join('')}</select>
+      </div>`;
+  }
+  if (t === 'button') return `<div><span class="btnb${p.style==='outline'?' outline':''}">${edHTML('html', b.html, '', '버튼 글자')}</span></div>
+      <div class="opts auto"><input type="text" data-o="href" value="${escA(p.href||'')}" placeholder="링크 주소 (예: https://…/{{orderId}})">
+      <select data-o="style" aria-label="버튼 모양"><option value="primary"${p.style!=='outline'?' selected':''}>채움</option><option value="outline"${p.style==='outline'?' selected':''}>테두리</option></select></div>`;
+  if (t === 'table'){
+    const rows = p.rows.map((r, ri) => `<tr${ri===0&&p.header?' class="hd"':''}>${r.map((c, ci) => `<td>${edHTML('cell:'+ri+':'+ci, c, 'cell', '')}</td>`).join('')}</tr>`).join('');
+    return `<div class="tbl"><table>${rows}</table></div>
+      <div class="opts auto"><button data-a="row+">+ 행</button><button data-a="col+">+ 열</button><button data-a="row-">− 행</button><button data-a="col-">− 열</button>
+      <label class="row"><input type="checkbox" data-o="header"${p.header?' checked':''}> 머리글 행</label></div>`;
+  }
+  return '';
+}
+function renderAll(focus){
+  let n = 0;
+  B.innerHTML = doc.blocks.map(b => {
+    n = b.type === 'number' ? n+1 : 0;
+    return `<div class="blk" data-id="${b.id}"><div class="gut"><button class="add" title="아래에 블록 추가" aria-label="블록 추가">+</button><button class="drag" draggable="true" title="드래그해서 이동, 클릭하면 메뉴" aria-label="블록 메뉴">⋮⋮</button></div><div class="body">${blockBody(b, n)}</div></div>`;
+  }).join('');
+  $('title').value = doc.title || '';
+  markChips();
+  if (focus) focusBlock(focus.id, focus.at, focus.f);
+}
+function markChips(){
+  const vals = values();
+  B.querySelectorAll('.pm').forEach(el => { const p = el.dataset.p; el.dataset.v = vals[p] ?? ''; el.classList.toggle('undef', !defined(p)); el.title = defined(p) ? '파라미터 ' + p : '정의되지 않은 파라미터 — 오른쪽 패널에서 추가'; });
+}
+// 샘플 값이 빈 파라미터는 '값 없음'으로 보고 {{이름}}을 그대로 둔다
+const values = () => Object.fromEntries(doc.params.filter(p => p.sample !== '' && p.sample != null).map(p => [p.name, p.sample]));
+
+/* ---------------- 커서 도우미 ---------------- */
+const sel = () => getSelection();
+function caretOff(el){
+  const s = sel(); if (!s.rangeCount) return -1; const r = s.getRangeAt(0);
+  if (!el.contains(r.endContainer)) return -1;
+  const pre = document.createRange(); pre.selectNodeContents(el); pre.setEnd(r.endContainer, r.endOffset);
+  return pre.toString().length;
+}
+function rangeAt(el, a, b){
+  const r = document.createRange(), w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let pos = 0, n, started = false;
+  while (n = w.nextNode()){
+    if (n.parentNode.closest('.pm')) { const L = n.data.length; if (!started && a < pos+L+1 && a >= pos+L) {} pos += L; continue; }
+    const L = n.data.length;
+    if (!started && a <= pos+L){ r.setStart(n, a-pos); started = true; }
+    if (started && b <= pos+L){ r.setEnd(n, b-pos); return r; }
+    pos += L;
+  }
+  if (!started){ r.selectNodeContents(el); r.collapse(false); return r; }
+  r.setEnd(el, el.childNodes.length); return r;
+}
+function setCaret(el, off){ el.focus(); const r = off === 'end' ? (()=>{const x=document.createRange();x.selectNodeContents(el);x.collapse(false);return x})() : rangeAt(el, off, off); const s = sel(); s.removeAllRanges(); s.addRange(r); }
+function focusBlock(id, at, f){
+  const blk = B.querySelector(`.blk[data-id="${id}"]`); if (!blk) return;
+  const ed = blk.querySelector(f ? `.ed[data-f="${f}"]` : '.ed[data-f="html"],.ed[data-f="code"]') || blk.querySelector('.ed');
+  if (ed) setCaret(ed, at == null ? 'end' : at); else (blk.querySelector('.sel')||blk).focus();
+}
+const textLen = html => { tpl.innerHTML = html || ''; return tpl.content.textContent.replace(/​/g,'').length; };
+
+/* ---------------- 모델 동기화 ---------------- */
+function syncEd(ed){
+  const blk = ed.closest('.blk'); if (!blk) return; const b = byId(blk.dataset.id); if (!b) return;
+  const f = ed.dataset.f;
+  if (f === 'code') b.props.text = ed.textContent;
+  else if (f === 'html') b.html = clean(ed.innerHTML);
+  else if (f === 'caption') b.props.caption = clean(ed.innerHTML);
+  else if (f.startsWith('cell:')) { const [, r, c] = f.split(':'); b.props.rows[r][c] = clean(ed.innerHTML); }
+  commit();
+}
+
+/* ---------------- 블록 조작 ---------------- */
+function insertAfter(id, b){ const i = id ? idx(id) : doc.blocks.length-1; doc.blocks.splice(i+1, 0, b); return b; }
+function convert(b, t){
+  if (TEXTY.includes(b.type) && TEXTY.includes(t)) { b.type = t; if (t==='callout') b.props.tone = b.props.tone||'info'; return b; }
+  const nb = newBlock(t); nb.id = b.id; if (TEXTY.includes(t)) nb.html = b.html; Object.assign(b, nb); return b;
+}
+function removeBlock(id){ const i = idx(id); doc.blocks.splice(i, 1); if (!doc.blocks.length) doc.blocks.push(newBlock('text')); return doc.blocks[Math.max(0, i-1)]; }
+function moveBlock(id, to){ const i = idx(id); const [b] = doc.blocks.splice(i, 1); doc.blocks.splice(Math.max(0, Math.min(to, doc.blocks.length)), 0, b); }
+
+/* ---------------- 파라미터 칩 넣기 ---------------- */
+function ensureParam(name){ if (!defined(name)) doc.params.push({name, sample:'', desc:''}); }
+function insertChipAt(range, name){
+  ensureParam(name);
+  range.deleteContents();
+  tpl.innerHTML = chip(name); const el = tpl.content.firstChild;
+  const z = document.createTextNode('​');
+  range.insertNode(z); range.insertNode(el);
+  const r = document.createRange(); r.setStartAfter(z); r.collapse(true);
+  const s = sel(); s.removeAllRanges(); s.addRange(r);
+  const ed = el.closest('.ed'); markChips(); if (ed) syncEd(ed); commit(true);
+}
+
+/* ---------------- 메뉴 (슬래시 / 파라미터 / 블록) ---------------- */
+const M = $('menu');
+function openMenu(items, rect, onPick, kind){
+  menuState = {items, onPick, kind, on:0};
+  drawMenu();
+  M.hidden = false;
+  const h = Math.min(340, M.scrollHeight), w = M.offsetWidth;
+  let top = rect.bottom + 6; if (top + h > innerHeight - 8) top = Math.max(8, rect.top - h - 6);
+  M.style.top = top + 'px'; M.style.left = Math.max(8, Math.min(rect.left, innerWidth - w - 8)) + 'px';
+}
+function drawMenu(){
+  const {items, on} = menuState;
+  let g = null;
+  M.innerHTML = items.length ? items.map((it, i) => {
+    const head = it.g && it.g !== g ? `<div class="grp">${escT(g = it.g)}</div>` : '';
+    return head + `<button class="it${i===on?' on':''}" data-i="${i}" role="option" aria-selected="${i===on}"><span class="ic">${escT(it.i||'')}</span><span>${escT(it.l)}${it.d?`<small>${escT(it.d)}</small>`:''}</span></button>`;
+  }).join('') : '<div class="none">결과 없음</div>';
+  const cur = M.querySelector('.it.on'); if (cur) cur.scrollIntoView({block:'nearest'});
+}
+function closeMenu(){ M.hidden = true; menuState = null; }
+M.addEventListener('mousedown', e => e.preventDefault());
+M.addEventListener('click', e => { const b = e.target.closest('.it'); if (b && menuState) pick(+b.dataset.i); });
+function pick(i){ const st = menuState; if (!st || !st.items[i]) return; closeMenu(); st.onPick(st.items[i]); }
+function caretRect(ed){
+  const s = sel(); if (s.rangeCount){ const r = s.getRangeAt(0).cloneRange(); const rs = r.getClientRects(); if (rs.length) return rs[rs.length-1]; }
+  return ed.getBoundingClientRect();
+}
+
+/* 슬래시 메뉴 */
+function slashItems(q){
+  const nz = s => s.toLowerCase().replace(/\s+/g, ''); q = nz(q);
+  return TYPES.filter(t => !q || nz(t.l).includes(q) || nz(t.k).includes(q) || t.k.split(' ').some(k => k.startsWith(q))).map(t => ({...t, g:'블록'}));
+}
+function updateSlash(ed){
+  const st = menuState; const off = caretOff(ed); const txt = ed.textContent;
+  if (off <= st.start || txt[st.start] !== '/') return closeMenu();
+  const q = txt.slice(st.start+1, off);
+  if (q.length > 16 || /\s/.test(q)) return closeMenu();
+  st.items = slashItems(q); st.on = 0; st.q = q;
+  if (!st.items.length && q.length > 3) return closeMenu();
+  drawMenu();
+}
+function openSlash(ed, start){
+  const blk = ed.closest('.blk');
+  openMenu(slashItems(''), caretRect(ed), it => applySlash(blk.dataset.id, ed, start, it), 'slash');
+  menuState.ed = ed; menuState.start = start;
+}
+function applySlash(id, ed, start, it){
+  const off = caretOff(ed); const end = off >= start ? off : start + 1;
+  const r = rangeAt(ed, start, end); r.deleteContents(); syncEd(ed);
+  const b = byId(id);
+  if (it.t === '@param') { const rr = rangeAt(ed, start, start); sel().removeAllRanges(); sel().addRange(rr); return openParamPicker(ed, start, true); }
+  const empty = !textLen(b.html) && !/class="pm"/.test(b.html);
+  let target;
+  if (empty && TEXTY.includes(b.type)) target = convert(b, it.t);
+  else target = insertAfter(id, newBlock(it.t));
+  if (!TEXTY.includes(it.t) && it.t !== 'code' && it.t !== 'button' && target === b) {
+    // 빈 줄을 블록으로 바꾼 경우 다음 입력용 빈 줄을 하나 둔다
+    const nx = doc.blocks[idx(b.id)+1]; if (!nx || !TEXTY.includes(nx.type)) insertAfter(b.id, newBlock('text'));
+  }
+  commit(true);
+  renderAll({id: target.id, at: TEXTY.includes(target.type) ? 0 : null, f: target.type==='image' ? 'caption' : null});
+  if (target.type === 'image') { const inp = B.querySelector(`.blk[data-id="${target.id}"] input[data-o="src"]`); if (inp) inp.focus(); }
+  if (target.type === 'divider') { const nx = doc.blocks[idx(target.id)+1]; if (nx) focusBlock(nx.id, 0); }
+}
+
+/* 파라미터 선택 */
+function paramItems(q){
+  const lq = q.toLowerCase();
+  const items = doc.params.filter(p => !q || p.name.toLowerCase().includes(lq)).map(p => ({l:p.name, d:p.sample ? '샘플: ' + p.sample : (p.desc || '샘플 값 없음'), i:'{ }', name:p.name, g:'파라미터'}));
+  if (q && PT.isValidName(q) && !defined(q)) items.push({l:`새 파라미터 "${q}" 만들기`, d:'목록에 추가하고 바로 넣는다', i:'+', name:q, g:'새로 만들기'});
+  return items;
+}
+function openParamPicker(ed, start, fromSlash){
+  openMenu(paramItems(''), caretRect(ed), it => {
+    const off = caretOff(ed);
+    const r = rangeAt(ed, start, Math.max(start, off));
+    insertChipAt(r, it.name);
+  }, 'param');
+  menuState.ed = ed; menuState.start = start; menuState.fromSlash = fromSlash;
+}
+function updateParam(ed){
+  const st = menuState, off = caretOff(ed), txt = ed.textContent.slice(0, off);
+  const m = txt.slice(st.start).match(/^(?:\{\{)?\s*([\p{L}\p{N}_.]*)$/u);
+  if (off < st.start || !m) return closeMenu();
+  st.items = paramItems(m[1]); st.on = 0; drawMenu();
+  if (!st.items.length) M.innerHTML = '<div class="none">이름은 글자 또는 _ 로 시작</div>';
+}
+
+/* ---------------- 입력 처리 ---------------- */
+const MD = [[/^#\s$/,'h1'],[/^##\s$/,'h2'],[/^###\s$/,'h3'],[/^[-*]\s$/,'bullet'],[/^1[.)]\s$/,'number'],[/^>\s$/,'quote'],[/^---$/,'divider']];
+B.addEventListener('input', e => {
+  const ed = e.target.closest('.ed'); if (!ed) return;
+  const blk = ed.closest('.blk'), b = byId(blk.dataset.id);
+  if (ed.dataset.f === 'code') { syncEd(ed); return; }
+  const off = caretOff(ed), txt = ed.textContent.replace(/ /g,' '), before = txt.slice(0, off);
+
+  // 마크다운 단축키 (텍스트 블록 맨 앞)
+  if (ed.dataset.f === 'html' && b.type === 'text') {
+    for (const [re, t] of MD) if (re.test(before.replace(/​/g,''))) {
+      rangeAt(ed, 0, off).deleteContents(); syncEd(ed); convert(b, t);
+      if (t === 'divider') { const nb = insertAfter(b.id, newBlock('text')); commit(true); renderAll({id:nb.id, at:0}); }
+      else { commit(true); renderAll({id:b.id, at:0}); }
+      return;
+    }
+  }
+  // {{이름}} 을 다 치면 칩으로
+  const done = before.match(/\{\{\s*([\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*)\s*\}\}$/u);
+  if (done) { closeMenu(); insertChipAt(rangeAt(ed, off - done[0].length, off), done[1]); return; }
+
+  if (menuState && menuState.ed === ed) {
+    if (menuState.kind === 'slash') updateSlash(ed); else updateParam(ed);
+  } else if (e.data === '/' && ed.dataset.f === 'html' && TEXTY.includes(b.type)) {
+    const p = off - 1; if (p === 0 || /\s|​/.test(txt[p-1])) openSlash(ed, p);
+  } else if (/\{\{$/.test(before)) {
+    openParamPicker(ed, off - 2);
+  }
+  syncEd(ed);
+});
+
+B.addEventListener('keydown', e => {
+  if (menuState && !M.hidden) {
+    const st = menuState, n = st.items.length;
+    if (e.key === 'ArrowDown' && n) { e.preventDefault(); st.on = (st.on+1) % n; drawMenu(); return; }
+    if (e.key === 'ArrowUp' && n) { e.preventDefault(); st.on = (st.on-1+n) % n; drawMenu(); return; }
+    if ((e.key === 'Enter' || e.key === 'Tab') && n) { e.preventDefault(); pick(st.on); return; }
+    if (e.key === 'Escape') { e.preventDefault(); closeMenu(); return; }
+  }
+  const selBlk = e.target.classList.contains('sel') ? e.target.closest('.blk') : null;
+  if (selBlk && (e.key === 'Backspace' || e.key === 'Delete')) {
+    e.preventDefault(); const prev = removeBlock(selBlk.dataset.id); commit(true); renderAll({id:prev.id}); return;
+  }
+  if (selBlk && e.key === 'Enter') { e.preventDefault(); const nb = insertAfter(selBlk.dataset.id, newBlock('text')); commit(true); renderAll({id:nb.id, at:0}); return; }
+  const ed = e.target.closest('.ed'); if (!ed || e.isComposing || e.keyCode === 229) return;
+  const blk = ed.closest('.blk'), b = byId(blk.dataset.id), f = ed.dataset.f;
+
+  if (f === 'code') {
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); document.execCommand('insertText', false, '\n'); }
+    if (e.key === 'Tab') { e.preventDefault(); document.execCommand('insertText', false, '  '); }
+    if ((e.key === 'Enter' && (e.ctrlKey || e.metaKey)) || (e.key === 'ArrowDown' && caretOff(ed) === ed.textContent.length)) {
+      e.preventDefault(); let nx = doc.blocks[idx(b.id)+1]; if (!nx) { nx = insertAfter(b.id, newBlock('text')); commit(true); renderAll(); } focusBlock(nx.id, 0);
+    }
+    return;
+  }
+  if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertLineBreak'); return; }
+  if (f !== 'html' || b.type === 'button') {
+    if (e.key === 'Enter') { e.preventDefault(); if (f.startsWith('cell:')) moveCell(b, f, 1); }
+    if (e.key === 'Tab' && f.startsWith('cell:')) { e.preventDefault(); moveCell(b, f, e.shiftKey ? -1 : 1, true); }
+    return;
+  }
+  const off = caretOff(ed), len = ed.textContent.length;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const isList = b.type === 'bullet' || b.type === 'number';
+    if (isList && !ed.textContent.replace(/​/g,'').trim() && !ed.querySelector('.pm')) { b.type = 'text'; commit(true); renderAll({id:b.id, at:0}); return; }
+    const s = sel(), r = s.getRangeAt(0); r.deleteContents();
+    const tail = document.createRange(); tail.setStart(r.startContainer, r.startOffset); tail.setEnd(ed, ed.childNodes.length);
+    const box = document.createElement('div'); box.appendChild(tail.extractContents());
+    b.html = clean(ed.innerHTML);
+    const nb = insertAfter(b.id, newBlock(isList ? b.type : 'text', clean(box.innerHTML)));
+    if (b.type === 'callout' || b.type === 'quote') {} // 다음 줄은 일반 텍스트
+    commit(true); renderAll({id:nb.id, at:0}); return;
+  }
+  if (e.key === 'Backspace' && sel().isCollapsed && off === 0) {
+    e.preventDefault();
+    if (b.type !== 'text') { b.type = 'text'; commit(true); renderAll({id:b.id, at:0}); return; }
+    const i = idx(b.id), prev = doc.blocks[i-1];
+    if (!prev) return;
+    if (TEXTY.includes(prev.type)) {
+      const at = textLen(prev.html); prev.html = clean(prev.html + b.html); doc.blocks.splice(i, 1);
+      commit(true); renderAll({id:prev.id, at}); return;
+    }
+    if (!len) { doc.blocks.splice(i, 1); commit(true); renderAll({id:prev.id}); return; }
+    focusBlock(prev.id); return;
+  }
+  if (e.key === 'ArrowUp' && off === 0) { const p = doc.blocks[idx(b.id)-1]; if (p) { e.preventDefault(); focusBlock(p.id, 'end'); } }
+  if (e.key === 'ArrowDown' && off === len) { const n = doc.blocks[idx(b.id)+1]; if (n) { e.preventDefault(); focusBlock(n.id, 0); } }
+});
+function moveCell(b, f, d, wrap){
+  const [, r, c] = f.split(':').map(Number), R = b.props.rows.length, C = b.props.rows[0].length;
+  let nr = r, nc = c;
+  if (wrap) { nc += d; if (nc >= C) { nc = 0; nr++; } if (nc < 0) { nc = C-1; nr--; } } else nr += d;
+  if (nr >= R) { b.props.rows.push(Array(C).fill('')); commit(true); renderAll(); }
+  if (nr < 0) return;
+  focusBlock(b.id, 'end', `cell:${nr}:${nc}`);
+}
+
+/* 붙여넣기: 일반 텍스트로, 여러 줄은 블록으로 */
+B.addEventListener('paste', e => {
+  const ed = e.target.closest('.ed'); if (!ed) return;
+  e.preventDefault();
+  const text = (e.clipboardData || window.clipboardData).getData('text/plain').replace(/\r\n?/g, '\n');
+  if (ed.dataset.f !== 'html' || !text.includes('\n')) { document.execCommand('insertText', false, ed.dataset.f === 'code' ? text : text.replace(/\n/g, ' ')); if (ed.dataset.f !== 'code') rechip(ed); return; }
+  const lines = text.split('\n'); const first = lines.shift();
+  document.execCommand('insertText', false, first); rechip(ed);
+  let last = byId(ed.closest('.blk').dataset.id);
+  for (const ln of lines) {
+    let t = 'text', s = ln;
+    const m = ln.match(/^(#{1,3}|[-*]|\d+[.)]|>)\s+(.*)$/);
+    if (m) { s = m[2]; t = m[1][0]==='#' ? 'h'+m[1].length : /[-*]/.test(m[1]) ? 'bullet' : m[1]==='>' ? 'quote' : 'number'; }
+    if (!s.trim() && t === 'text') continue;
+    last = insertAfter(last.id, newBlock(t, chipify(escT(s))));
+  }
+  for (const p of PT.extract(lines.join('\n'))) ensureParam(p);
+  commit(true); renderAll({id:last.id});
+});
+function rechip(ed){
+  if (!/\{\{/.test(ed.textContent)) return syncEd(ed);
+  const b = byId(ed.closest('.blk').dataset.id); syncEd(ed);
+  for (const p of PT.extract(ed.textContent)) ensureParam(p);
+  const f = ed.dataset.f, h = chipify(ed.innerHTML); ed.innerHTML = h; markChips(); syncEd(ed); setCaret(ed, 'end');
+}
+
+/* 블록 옵션 입력 (이미지·버튼·표) */
+B.addEventListener('change', e => {
+  const o = e.target.dataset.o; if (!o) return;
+  const b = byId(e.target.closest('.blk').dataset.id), v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  if (o === 'src' && v === '(업로드한 파일)') return;
+  b.props[o] = o === 'width' ? +v : v;
+  for (const p of PT.extract(String(v))) ensureParam(p);
+  commit(true); renderAll(); refreshSide();
+});
+B.addEventListener('click', e => {
+  const a = e.target.closest('[data-a]');
+  if (a) {
+    const b = byId(a.closest('.blk').dataset.id), rows = b.props.rows;
+    if (a.dataset.a === 'pick') return pickImage(b);
+    if (a.dataset.a === 'row+') rows.push(Array(rows[0].length).fill(''));
+    if (a.dataset.a === 'col+') rows.forEach(r => r.push(''));
+    if (a.dataset.a === 'row-' && rows.length > 1) rows.pop();
+    if (a.dataset.a === 'col-' && rows[0].length > 1) rows.forEach(r => r.pop());
+    commit(true); renderAll(); return;
+  }
+  const add = e.target.closest('.add');
+  if (add) {
+    const id = add.closest('.blk').dataset.id; const nb = insertAfter(id, newBlock('text', '/'));
+    commit(true); renderAll({id:nb.id, at:'end'}); const ed = B.querySelector(`.blk[data-id="${nb.id}"] .ed`); openSlash(ed, 0); return;
+  }
+  const drag = e.target.closest('.drag');
+  if (drag) blockMenu(drag);
+});
+function pickImage(b){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
+  inp.onchange = () => { const f = inp.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { b.props.src = r.result; if (!b.props.alt) b.props.alt = f.name.replace(/\.[^.]+$/, ''); commit(true); renderAll(); }; r.readAsDataURL(f); };
+  inp.click();
+}
+
+/* 블록 메뉴 (⋮⋮ 클릭) */
+function blockMenu(btn){
+  const id = btn.closest('.blk').dataset.id, b = byId(id);
+  const items = [
+    {l:'위로 이동',i:'↑',a:'up',g:'블록'},{l:'아래로 이동',i:'↓',a:'down',g:'블록'},
+    {l:'복제',i:'⧉',a:'dup',g:'블록'},{l:'삭제',i:'×',a:'del',g:'블록'}];
+  if (TEXTY.includes(b.type)) TYPES.filter(t => TEXTY.includes(t.t) && t.t !== b.type).forEach(t => items.push({l:t.l,i:t.i,a:'to:'+t.t,g:'다음으로 바꾸기'}));
+  if (b.type === 'callout') [['info','기본'],['warn','주의'],['ok','완료']].forEach(([v, l]) => items.push({l:'색: ' + l, i:'■', a:'tone:'+v, g:'콜아웃 색'}));
+  openMenu(items, btn.getBoundingClientRect(), it => {
+    const i = idx(id);
+    if (it.a === 'up') moveBlock(id, i-1);
+    else if (it.a === 'down') moveBlock(id, i+1);
+    else if (it.a === 'dup') insertAfter(id, {...JSON.parse(JSON.stringify(b)), id:uid()});
+    else if (it.a === 'del') { const p = removeBlock(id); commit(true); renderAll({id:p.id}); return; }
+    else if (it.a.startsWith('to:')) convert(b, it.a.slice(3));
+    else if (it.a.startsWith('tone:')) b.props.tone = it.a.slice(5);
+    commit(true); renderAll({id});
+  }, 'block');
+}
+
+/* 드래그로 순서 바꾸기 */
+let dragId = null;
+B.addEventListener('dragstart', e => { const d = e.target.closest('.drag'); if (!d) return; dragId = d.closest('.blk').dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); });
+B.addEventListener('dragover', e => {
+  if (!dragId) return; const blk = e.target.closest('.blk'); if (!blk) return; e.preventDefault();
+  B.querySelectorAll('.drop-a,.drop-b').forEach(x => x.classList.remove('drop-a','drop-b'));
+  const r = blk.getBoundingClientRect(); blk.classList.add(e.clientY < r.top + r.height/2 ? 'drop-b' : 'drop-a');
+});
+B.addEventListener('drop', e => {
+  if (!dragId) return; e.preventDefault();
+  const blk = B.querySelector('.drop-a,.drop-b');
+  if (blk && blk.dataset.id !== dragId) {
+    const after = blk.classList.contains('drop-a'), [m] = doc.blocks.splice(idx(dragId), 1);
+    doc.blocks.splice(idx(blk.dataset.id) + (after ? 1 : 0), 0, m); commit(true);
+  }
+  dragId = null; renderAll();
+});
+B.addEventListener('dragend', () => { dragId = null; B.querySelectorAll('.drop-a,.drop-b').forEach(x => x.classList.remove('drop-a','drop-b')); });
+
+/* ---------------- 선택 영역 툴바 ---------------- */
+const BB = $('bubble'), BL = $('bLink'); let bubbleRange = null;
+document.addEventListener('selectionchange', () => {
+  const s = sel(); if (!s.rangeCount) return;
+  const r = s.getRangeAt(0), node = r.commonAncestorContainer, ed = (node.nodeType === 1 ? node : node.parentNode).closest?.('.ed');
+  if (ed && B.contains(ed)) lastSel = {ed, range:r.cloneRange()};
+  if (document.activeElement === BL) return;
+  if (!s.isCollapsed && ed && B.contains(ed) && ed.dataset.f !== 'code' && r.toString().trim()) {
+    const rc = r.getBoundingClientRect(); BB.hidden = false;
+    BB.style.top = Math.max(8, rc.top - BB.offsetHeight - 8) + 'px';
+    BB.style.left = Math.max(8, Math.min(rc.left + rc.width/2 - BB.offsetWidth/2, innerWidth - BB.offsetWidth - 8)) + 'px';
+    bubbleRange = r.cloneRange();
+  } else BB.hidden = true;
+});
+BB.addEventListener('mousedown', e => { if (e.target !== BL) e.preventDefault(); });
+BB.addEventListener('click', e => {
+  const c = e.target.closest('[data-c]')?.dataset.c; if (!c || !bubbleRange) return;
+  const ed = (bubbleRange.commonAncestorContainer.nodeType === 1 ? bubbleRange.commonAncestorContainer : bubbleRange.commonAncestorContainer.parentNode).closest('.ed');
+  if (c === 'link') { $('bBtns').style.display = 'none'; BL.hidden = false; BL.value = ''; BL.focus(); return; }
+  if (c === 'param') {
+    const name = bubbleRange.toString().trim();
+    if (PT.isValidName(name)) { insertChipAt(bubbleRange, name); BB.hidden = true; return; }
+    toast('파라미터 이름은 글자 또는 _ 로 시작하고 공백이 없어야 한다'); return;
+  }
+  if (c === 'code') {
+    const frag = bubbleRange.extractContents(), el = document.createElement('code'); el.appendChild(frag); bubbleRange.insertNode(el);
+  } else document.execCommand(c);
+  if (ed) syncEd(ed); commit(true);
+});
+BL.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    e.preventDefault(); const url = BL.value.trim(); const s = sel(); s.removeAllRanges(); s.addRange(bubbleRange);
+    if (url) document.execCommand('createLink', false, url); else document.execCommand('unlink');
+    for (const p of PT.extract(url)) ensureParam(p);
+    const node = bubbleRange.commonAncestorContainer; const ed = (node.nodeType === 1 ? node : node.parentNode).closest('.ed'); if (ed) syncEd(ed);
+    commit(true); closeLink();
+  }
+  if (e.key === 'Escape') closeLink();
+});
+BL.addEventListener('blur', () => setTimeout(closeLink, 150));
+function closeLink(){ BL.hidden = true; $('bBtns').style.display = 'flex'; BB.hidden = true; }
+
+/* ---------------- 제목·전역 단축키 ---------------- */
+$('title').addEventListener('input', e => { doc.title = e.target.value; commit(); });
+$('title').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); focusBlock(doc.blocks[0].id, 0); } });
+document.addEventListener('keydown', e => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 'z' && !e.target.closest('.side,input:not(#title)')) { e.preventDefault(); undo(e.shiftKey ? 1 : -1); }
+  if (mod && e.key.toLowerCase() === 'y' && !e.target.closest('.side')) { e.preventDefault(); undo(1); }
+  if (e.key === 'Escape' && menuState) closeMenu();
+});
+document.addEventListener('mousedown', e => { if (menuState && !M.contains(e.target)) closeMenu(); });
+$('undo').onclick = () => undo(-1); $('redo').onclick = () => undo(1);
+
+/* ---------------- 내보내기 ---------------- */
+const BASE_CSS = `body{margin:0;color:#1f2328;background:#fff;font:16px/1.65 system-ui,-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+.doc{max-width:720px;margin:0 auto;padding:32px 20px}
+h1{font-size:1.9em;line-height:1.3}h2{font-size:1.5em;line-height:1.3}h3{font-size:1.25em}
+blockquote{margin:1em 0;padding-left:14px;border-left:3px solid currentColor}
+.callout{margin:1em 0;padding:14px 16px;border-radius:6px;background:#f1f1ef}
+.callout-warn{background:#fbf3db}.callout-ok{background:#edf3ec}
+.btn{display:inline-block;padding:8px 18px;border-radius:6px;background:#2383e2;color:#fff;text-decoration:none}
+.btn-outline{background:none;color:#2383e2;box-shadow:inset 0 0 0 1px #2383e2}
+table{border-collapse:collapse;width:100%;margin:1em 0}th,td{border:1px solid #e3e3e0;padding:6px 10px;text-align:left}th{background:#f7f7f5}
+figure{margin:1em 0}img{max-width:100%;height:auto}figcaption{color:#787774;font-size:14px;margin-top:4px}
+pre{background:#f7f6f3;padding:12px 14px;border-radius:6px;overflow:auto}code{font-family:ui-monospace,Consolas,monospace}
+hr{border:0;border-top:1px solid #e3e3e0;margin:1.5em 0}`;
+function blocksOut(){
+  const out = []; let list = null;
+  const I = h => clean(h, 'out'); const A = s => escA(s || '');
+  for (const b of doc.blocks) {
+    const lt = b.type === 'bullet' ? 'ul' : b.type === 'number' ? 'ol' : null;
+    if (list && list.t !== lt) { out.push(`<${list.t}>${list.items.join('')}</${list.t}>`); list = null; }
+    if (lt) { (list = list || {t:lt, items:[]}).items.push(`<li>${I(b.html)}</li>`); continue; }
+    const p = b.props || {};
+    switch (b.type) {
+      case 'text': { const h = I(b.html); if (h) out.push(`<p>${h}</p>`); break; }
+      case 'h1': case 'h2': case 'h3': out.push(`<${b.type}>${I(b.html)}</${b.type}>`); break;
+      case 'quote': out.push(`<blockquote>${I(b.html)}</blockquote>`); break;
+      case 'callout': out.push(`<div class="callout${p.tone && p.tone !== 'info' ? ' callout-' + p.tone : ''}">${I(b.html)}</div>`); break;
+      case 'divider': out.push('<hr>'); break;
+      case 'code': out.push(`<pre><code>${escT(p.text || '')}</code></pre>`); break;
+      case 'image': if (p.src) out.push(`<figure><img src="${A(p.src)}" alt="${A(p.alt)}"${+p.width && +p.width !== 100 ? ` style="width:${+p.width}%"` : ''}>${p.caption ? `<figcaption>${I(p.caption)}</figcaption>` : ''}</figure>`); break;
+      case 'button': out.push(`<p><a class="btn${p.style === 'outline' ? ' btn-outline' : ''}" href="${A(p.href)}">${I(b.html)}</a></p>`); break;
+      case 'table': {
+        const [h, ...rest] = p.rows; const cell = (t, c) => `<${t}>${I(c)}</${t}>`;
+        out.push('<table>' + (p.header ? `<thead><tr>${h.map(c => cell('th', c)).join('')}</tr></thead><tbody>${rest.map(r => `<tr>${r.map(c => cell('td', c)).join('')}</tr>`).join('')}</tbody>`
+          : `<tbody>${p.rows.map(r => `<tr>${r.map(c => cell('td', c)).join('')}</tr>`).join('')}</tbody>`) + '</table>');
+        break;
+      }
+    }
+  }
+  if (list) out.push(`<${list.t}>${list.items.join('')}</${list.t}>`);
+  return out.join('\n');
+}
+function exportHTML(full){
+  const body = blocksOut();
+  const src = full ? `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escT(doc.title || '')}</title><style>\n${BASE_CSS}\n</style></head><body><main class="doc">${body}</main></body></html>` : body;
+  return HA ? HA.format(src, {indent:2, maxLineLength:100}) : src;
+}
+const filled = html => PT.render(html, values(), {missing:'keep'});
+
+/* ---------------- 사이드 패널 ---------------- */
+function usage(){
+  const tplStr = exportHTML(false) + ' ' + (doc.title || ''), cnt = {};
+  (tplStr.match(/\{\{\s*([\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*)\s*\}\}/gu) || []).forEach(m => { const n = m.replace(/[{}\s]/g, ''); cnt[n] = (cnt[n] || 0) + 1; });
+  return cnt;
+}
+function refreshSide(){
+  markChips();
+  const cnt = usage(), names = [...doc.params.map(p => p.name), ...Object.keys(cnt).filter(n => !defined(n))];
+  $('plist').innerHTML = names.length ? names.map(n => {
+    const p = doc.params.find(x => x.name === n), u = cnt[n] || 0;
+    if (!p) return `<div class="pcard undef" data-n="${escA(n)}"><div class="h"><input value="${escA(n)}" readonly aria-label="파라미터 이름"><span class="badge w">정의 안 됨 · ${u}회</span><button class="mini" data-pa="def">추가</button></div></div>`;
+    return `<div class="pcard" data-n="${escA(n)}">
+      <div class="h"><input value="${escA(n)}" data-pf="name" aria-label="파라미터 이름" spellcheck="false"><span class="badge">${u ? '사용 ' + u + '회' : '사용 안 함'}</span>
+      <button class="mini" data-pa="ins" title="커서 위치에 넣기">넣기</button><button class="mini x" data-pa="del" title="정의 삭제" aria-label="${escA(n)} 삭제">삭제</button></div>
+      <input class="fld" data-pf="sample" value="${escA(p.sample || '')}" placeholder="샘플 값 (미리보기용)" aria-label="${escA(n)} 샘플 값">
+      <input class="fld" data-pf="desc" value="${escA(p.desc || '')}" placeholder="설명 (선택)" aria-label="${escA(n)} 설명" style="font-size:13px;min-height:32px">
+    </div>`;
+  }).join('') : '<p class="hint">아직 파라미터가 없다. 위에서 추가하거나 본문에 <code>{{이름}}</code>을 입력한다.</p>';
+  drawCode();
+  if (document.body.classList.contains('pv')) $('preview').srcdoc = filled(exportHTML(true));
+}
+function drawCode(){
+  if ($('paneH').hidden) return;
+  let h = exportHTML($('fullDoc').checked); if (htmlMode === 'val') h = filled(h);
+  h = h.replace(/(src="data:[^"]{60})[^"]+/g, '$1…');
+  let out = HA ? HA.highlight(h) : escT(h);
+  out = out.replace(/\{\{\s*[\p{L}_][\p{L}\p{N}_.]*\s*\}\}/gu, m => `<span class="p">${m}</span>`);
+  $('code').innerHTML = out;
+}
+$('plist').addEventListener('input', e => {
+  const f = e.target.dataset.pf, card = e.target.closest('.pcard'); if (!f || f === 'name') return;
+  const p = doc.params.find(x => x.name === card.dataset.n); if (!p) return;
+  p[f] = e.target.value; markChips(); commit(); clearTimeout(panelT);
+  clearTimeout(window._dc); window._dc = setTimeout(() => { drawCode(); if (document.body.classList.contains('pv')) $('preview').srcdoc = filled(exportHTML(true)); }, 250);
+});
+$('plist').addEventListener('change', e => {
+  if (e.target.dataset.pf !== 'name') return;
+  const card = e.target.closest('.pcard'), old = card.dataset.n, nn = e.target.value.trim();
+  if (nn === old) return;
+  if (!PT.isValidName(nn)) { toast('이름은 글자 또는 _ 로 시작, 글자·숫자·_·. 만 쓸 수 있다'); e.target.value = old; return; }
+  if (defined(nn)) { toast('이미 있는 이름이다'); e.target.value = old; return; }
+  renameParam(old, nn); commit(true); renderAll(); refreshSide(); toast(`${old} → ${nn} 로 바꾸고 본문 전체에 반영했다`);
+});
+$('plist').addEventListener('click', e => {
+  const a = e.target.closest('[data-pa]')?.dataset.pa; if (!a) return;
+  const n = e.target.closest('.pcard').dataset.n;
+  if (a === 'def') { ensureParam(n); commit(true); refreshSide(); }
+  if (a === 'del') { doc.params = doc.params.filter(p => p.name !== n); commit(true); refreshSide(); toast(`${n} 정의를 지웠다. 본문의 자리는 남아 있다`); }
+  if (a === 'ins') insertFromPanel(n);
+});
+function insertFromPanel(n){
+  let ed = lastSel && document.contains(lastSel.ed) ? lastSel.ed : null, r;
+  if (ed && ed.dataset.f !== 'code') { ed.focus(); r = lastSel.range; }
+  else { const t = [...doc.blocks].reverse().find(b => TEXTY.includes(b.type)) || insertAfter(null, newBlock('text')); renderAll(); ed = B.querySelector(`.blk[data-id="${t.id}"] .ed`); ed.focus(); r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); }
+  const s = sel(); s.removeAllRanges(); s.addRange(r); insertChipAt(r, n);
+}
+function renameParam(o, n){
+  const reT = new RegExp('\\{\\{\\s*' + o.replace(/[.]/g, '\\.') + '\\s*\\}\\}', 'g'), repl = '{{' + n + '}}';
+  const fix = s => typeof s === 'string' ? s.replace(reT, repl).split(`data-p="${escA(o)}"`).join(`data-p="${escA(n)}"`) : s;
+  doc.title = fix(doc.title);
+  for (const b of doc.blocks) { b.html = fix(b.html); for (const k in b.props) b.props[k] = k === 'rows' ? b.props.rows.map(r => r.map(fix)) : fix(b.props[k]); }
+  doc.params.find(p => p.name === o).name = n;
+}
+$('addParam').onclick = () => {
+  const n = $('newName').value.trim();
+  if (!PT.isValidName(n)) return toast('이름은 글자 또는 _ 로 시작, 글자·숫자·_·. 만 쓸 수 있다');
+  if (defined(n)) return toast('이미 있는 이름이다');
+  ensureParam(n); $('newName').value = ''; commit(true); refreshSide();
+};
+$('newName').addEventListener('keydown', e => { if (e.key === 'Enter') $('addParam').click(); });
+$('showVals').onchange = e => { showVals = e.target.checked; document.body.classList.toggle('vals', showVals); };
+
+function tab(which){
+  $('tP').setAttribute('aria-selected', which === 'P'); $('tH').setAttribute('aria-selected', which === 'H');
+  $('paneP').hidden = which !== 'P'; $('paneH').hidden = which !== 'H'; drawCode();
+}
+$('tP').onclick = () => tab('P'); $('tH').onclick = () => tab('H');
+$('hTpl').onclick = () => { htmlMode = 'tpl'; $('hTpl').setAttribute('aria-pressed', true); $('hVal').setAttribute('aria-pressed', false); drawCode(); };
+$('hVal').onclick = () => { htmlMode = 'val'; $('hVal').setAttribute('aria-pressed', true); $('hTpl').setAttribute('aria-pressed', false); drawCode(); };
+$('fullDoc').onchange = drawCode;
+function mode(pv){
+  document.body.classList.toggle('pv', pv); $('mPrev').setAttribute('aria-pressed', pv); $('mEdit').setAttribute('aria-pressed', !pv);
+  if (pv) $('preview').srcdoc = filled(exportHTML(true));
+}
+$('mEdit').onclick = () => mode(false); $('mPrev').onclick = () => mode(true);
+
+/* ---------------- 복사·저장·불러오기 ---------------- */
+let toastT;
+function toast(t){ const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2600); }
+function copyText(t, msg){ navigator.clipboard.writeText(t).then(() => toast(msg), () => toast('복사가 막혀 있다. HTML 탭에서 직접 선택해 복사한다')); }
+const curHTML = () => { let h = exportHTML($('fullDoc').checked); return htmlMode === 'val' ? filled(h) : h; };
+$('copyHtml').onclick = () => copyText(exportHTML(true), '템플릿 HTML(전체 문서)을 복사했다');
+$('copy2').onclick = () => copyText(curHTML(), 'HTML을 복사했다');
+function download(name, text, type){
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast(name + ' 저장'); }
+  catch (e) { toast('다운로드가 막혀 있다. 복사를 사용한다'); }
+}
+const fname = ext => (doc.title || 'template').replace(/[\\/:*?"<>|{}]/g, '').trim().replace(/\s+/g, '-') + ext;
+$('dl').onclick = () => download(fname('.html'), curHTML(), 'text/html');
+$('saveJson').onclick = () => download(fname('.json'), JSON.stringify({format:'block-editor', version:1, ...doc}, null, 2), 'application/json');
+$('newDoc').onclick = () => { doc = blankDoc(); commit(true); renderAll({id:doc.blocks[0].id, at:0}); refreshSide(); };
+$('file').onchange = e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  f.text().then(t => {
+    try {
+      if (/\.json$/i.test(f.name)) { const j = JSON.parse(t); if (!Array.isArray(j.blocks)) throw 0; doc = {title:j.title||'', params:j.params||[], blocks:j.blocks}; }
+      else doc = fromHTML(t);
+      commit(true); renderAll(); refreshSide(); toast(f.name + ' 을(를) 불러왔다');
+    } catch (err) { toast('읽을 수 없는 파일이다'); }
+  });
+};
+/** 일반 HTML → 블록 (이 편집기가 내보낸 HTML은 그대로 복원된다) */
+function fromHTML(html){
+  const d = new DOMParser().parseFromString(html, 'text/html'), blocks = [];
+  const C = el => chipify(clean(el.innerHTML));
+  const walk = parent => { for (const el of parent.children) {
+    const t = el.tagName.toLowerCase();
+    if (/^h[1-6]$/.test(t)) blocks.push(newBlock('h' + Math.min(3, +t[1]), C(el)));
+    else if (t === 'p') { const a = el.querySelector(':scope > a.btn'); if (a && el.children.length === 1 && !el.textContent.replace(a.textContent, '').trim()) { const b = newBlock('button', C(a)); b.props.href = a.getAttribute('href') || ''; b.props.style = a.classList.contains('btn-outline') ? 'outline' : 'primary'; blocks.push(b); } else blocks.push(newBlock('text', C(el))); }
+    else if (t === 'ul' || t === 'ol') for (const li of el.querySelectorAll(':scope > li')) blocks.push(newBlock(t === 'ul' ? 'bullet' : 'number', C(li)));
+    else if (t === 'blockquote') blocks.push(newBlock('quote', C(el)));
+    else if (t === 'hr') blocks.push(newBlock('divider'));
+    else if (t === 'pre') { const b = newBlock('code'); b.props.text = el.textContent; blocks.push(b); }
+    else if (t === 'figure' || t === 'img') { const img = t === 'img' ? el : el.querySelector('img'); if (!img) { walk(el); continue; } const b = newBlock('image'); b.props.src = img.getAttribute('src') || ''; b.props.alt = img.getAttribute('alt') || ''; const w = (img.getAttribute('style') || '').match(/width:\s*(\d+)%/); b.props.width = w ? +w[1] : 100; const fc = el.querySelector?.('figcaption'); if (fc) b.props.caption = C(fc); blocks.push(b); }
+    else if (t === 'table') { const b = newBlock('table'); b.props.rows = [...el.rows].map(r => [...r.cells].map(c => C(c))); b.props.header = !!el.querySelector('thead,th'); const w = Math.max(...b.props.rows.map(r => r.length)); b.props.rows.forEach(r => { while (r.length < w) r.push(''); }); if (b.props.rows.length) blocks.push(b); }
+    else if (t === 'div' && el.classList.contains('callout')) { const b = newBlock('callout', C(el)); b.props.tone = el.classList.contains('callout-warn') ? 'warn' : el.classList.contains('callout-ok') ? 'ok' : 'info'; blocks.push(b); }
+    else if (el.children.length) walk(el);
+    else if (el.textContent.trim()) blocks.push(newBlock('text', chipify(escT(el.textContent.trim()))));
+  } };
+  walk(d.body);
+  const title = d.title || '';
+  const names = PT.extract(html);
+  return {title, params:names.map(n => ({name:n, sample:'', desc:''})), blocks:blocks.length ? blocks : [newBlock('text')]};
+}
+
+/* ---------------- 시작 ---------------- */
+try { const s = JSON.parse(store.get(KEY) || 'null'); doc = s && Array.isArray(s.blocks) && s.blocks.length ? s : sampleDoc(); } catch (e) { doc = sampleDoc(); }
+renderAll(); commit(true); refreshSide();
+}
+</script>
+</body>
+</html>

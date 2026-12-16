@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>템플릿 값 채우기 데모</title>
+<meta name="claude:search" content="블록 편집기가 만든 {{파라미터}} HTML 템플릿에 DB 조회 결과 같은 JSON 데이터를 넣어 완성 화면을 만드는 과정을 보여 주는 데모. 템플릿, 데이터 행, 결과 미리보기와 빠진 값 목록을 나란히 본다. 템플릿 엔진·머지 필드 바인딩 시연.">
+<!-- 폐쇄망 데모: 외부 요청 없음. 같은 폴더의 param-template.js, html-autoindent.js 사용 -->
+<style>
+:root{color-scheme:light;--bg:#f7f7f5;--ink:#37352f;--mute:#787774;--line:#e3e3e0;--acc:#2383e2;--pm:#5b2fc9;--warn:#d44c47}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+header{max-width:1240px;margin:auto;padding:26px 20px 6px}
+h1{font-size:36px;line-height:1.1;margin:0 0 8px}
+header p{margin:0;color:var(--mute);max-width:72ch}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:14px 0 0;font-size:14px}
+.flow span{background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+.flow b{color:var(--mute);font-weight:400}
+main{max-width:1240px;margin:auto;padding:12px 20px 40px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+section{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px}
+h2{font-size:17px;margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h2 small{font-weight:400;color:var(--mute);font-size:13px}
+textarea{width:100%;min-height:260px;resize:vertical;border:1px solid var(--line);border-radius:6px;padding:10px;font:13px/1.55 ui-monospace,Menlo,Consolas,"D2Coding",monospace;tab-size:2;white-space:pre}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select{font:inherit;font-size:14px;min-height:38px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:#fff;cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;font-size:13px}
+.chips span{background:#efe7ff;color:var(--pm);border-radius:4px;padding:2px 7px}
+.chips span.miss{background:#fde8e7;color:var(--warn);font-weight:600}
+iframe{width:100%;height:520px;border:1px solid var(--line);border-radius:6px;background:#fff}
+pre{margin:0;max-height:360px;overflow:auto;background:#1d2125;color:#e6e9ec;font:12.5px/1.6 ui-monospace,Menlo,Consolas,monospace;padding:12px;border-radius:6px;white-space:pre}
+pre .t{color:#ff8a80}pre .a{color:#f0b45a}pre .v{color:#8fd8a5}pre .c,pre .d{color:#8a96a1}
+.wide{grid-column:1/-1}
+.err{color:var(--warn);font-size:14px;min-height:1.4em}
+label.opt{display:flex;align-items:center;gap:6px;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>템플릿 값 채우기 데모</h1>
+  <p>블록 편집기에서 만든 HTML 템플릿에 DB에서 받아온 값을 넣으면 실제 화면이 이렇게 만들어진다. 왼쪽 두 칸을 고치면 오른쪽 결과가 바로 바뀐다.</p>
+  <div class="flow"><span>① 블록 편집기에서 템플릿 작성</span><b>→</b><span>② HTML 복사</span><b>→</b><span>③ DB 조회 결과(JSON)</span><b>→</b><span>④ ParamTemplate.render()</span><b>→</b><span>⑤ 완성 HTML</span></div>
+</header>
+<main>
+  <section>
+    <h2>① 템플릿 HTML <small>블록 편집기의 "HTML 복사" 결과를 붙여넣어도 된다</small></h2>
+    <textarea id="tpl" spellcheck="false" aria-label="템플릿 HTML"></textarea>
+    <div class="chips" id="used" aria-label="템플릿에 쓰인 파라미터"></div>
+  </section>
+  <section>
+    <h2>② 데이터 (JSON) <small>DB 조회 결과 예시 · 예시 데이터</small></h2>
+    <textarea id="data" spellcheck="false" aria-label="데이터 JSON"></textarea>
+    <div class="row">
+      <label class="opt">행 선택 <select id="rowSel" aria-label="데이터 행"></select></label>
+      <label class="opt"><input type="checkbox" id="empty"> 값이 없으면 빈칸으로</label>
+      <button id="xss" title="값에 스크립트를 넣어도 글자로 표시되는지 확인">이스케이프 확인용 값 넣기</button>
+    </div>
+    <div class="err" id="err" role="status"></div>
+  </section>
+  <section class="wide">
+    <h2>③ 결과 화면 <small id="missInfo"></small></h2>
+    <iframe id="out" sandbox="" title="완성 화면"></iframe>
+  </section>
+  <section class="wide">
+    <h2>④ 결과 HTML <button id="copy">복사</button></h2>
+    <pre id="code"></pre>
+  </section>
+</main>
+
+<script src="./param-template.js"></script>
+<script src="./html-autoindent.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const TPL = `<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <title>{{titleName}} 제목</title>
+    <style>
+      body{font:16px/1.65 system-ui,"Malgun Gothic",sans-serif;color:#1f2328;margin:0}
+      .doc{max-width:640px;margin:0 auto;padding:28px 20px}
+      .callout{padding:14px 16px;border-radius:6px;background:#f1f1ef}
+      table{border-collapse:collapse;width:100%}th,td{border:1px solid #e3e3e0;padding:6px 10px;text-align:left}th{background:#f7f7f5}
+      .btn{display:inline-block;padding:8px 18px;border-radius:6px;background:#2383e2;color:#fff;text-decoration:none}
+    </style>
+  </head>
+  <body>
+    <main class="doc">
+      <h1>{{titleName}} 제목</h1>
+      <p>안녕하세요, <b>{{customer.name}}</b> 님. 주문하신 상품의 배송이 시작되었습니다.</p>
+      <div class="callout">주문 번호 {{orderId}} · 예상 도착일 {{deliveryDate}}</div>
+      <h3>주문 내역</h3>
+      <table>
+        <thead>
+          <tr><th>상품명</th><th>수량</th><th>금액</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>{{productName}}</td><td>{{quantity}}</td><td>{{price}}원</td></tr>
+        </tbody>
+      </table>
+      <ul>
+        <li>배송지: {{customer.address}}</li>
+      </ul>
+      <p><a class="btn" href="https://example.com/track/{{orderId}}">배송 조회하기</a></p>
+    </main>
+  </body>
+</html>
+`;
+  const DATA = [
+    {titleName:'가변!', orderId:'A-20261216-0042', deliveryDate:'12월 18일 (금)', productName:'무선 키보드', quantity:1, price:'59,000', customer:{name:'홍길동', address:'서울시 중구 세종대로 110'}},
+    {titleName:'두 번째 주문', orderId:'A-20261216-0043', deliveryDate:'12월 19일 (토)', productName:'모니터 받침대', quantity:2, price:'38,000', customer:{name:'김영희', address:'부산시 해운대구 센텀중앙로 79'}},
+    {titleName:'값이 빠진 행', orderId:'A-20261216-0044', productName:'USB 허브', quantity:1, customer:{name:'이철수'}}
+  ];
+  $('tpl').value = TPL;
+  $('data').value = JSON.stringify(DATA, null, 2);
+
+  function rows(){
+    const v = JSON.parse($('data').value);
+    return Array.isArray(v) ? v : [v];
+  }
+  function run(){
+    let list;
+    try { list = rows(); $('err').textContent = ''; }
+    catch (e) { $('err').textContent = 'JSON 형식 오류: ' + e.message; return; }
+    const sel = $('rowSel'), keep = +sel.value || 0;
+    sel.innerHTML = list.map((r, i) => `<option value="${i}">${i + 1}번 행</option>`).join('');
+    sel.value = Math.min(keep, list.length - 1);
+    const row = list[+sel.value] || {};
+    const tpl = $('tpl').value;
+    const miss = ParamTemplate.missingKeys(tpl, row);
+    $('used').innerHTML = ParamTemplate.extract(tpl).map(n => `<span class="${miss.includes(n) ? 'miss' : ''}">${ParamTemplate.escapeHtml(n)}</span>`).join('') || '<span>파라미터 없음</span>';
+    $('missInfo').textContent = miss.length ? `값이 없는 파라미터 ${miss.length}개: ${miss.join(', ')}` : '모든 파라미터에 값이 들어갔다';
+    const html = ParamTemplate.render(tpl, row, {missing: $('empty').checked ? 'empty' : 'keep'});
+    $('out').srcdoc = html;
+    $('code').innerHTML = window.HtmlAutoIndent ? HtmlAutoIndent.highlight(html) : ParamTemplate.escapeHtml(html);
+  }
+  let t;
+  ['tpl', 'data'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 200); }));
+  $('rowSel').onchange = run; $('empty').onchange = run;
+  $('xss').onclick = () => {
+    try { const list = rows(); list[+$('rowSel').value || 0].productName = '<img src=x onerror=alert(1)> 키보드'; $('data').value = JSON.stringify(list, null, 2); run(); }
+    catch (e) {}
+  };
+  $('copy').onclick = () => navigator.clipboard.writeText(ParamTemplate.render($('tpl').value, rows()[+$('rowSel').value || 0], {missing: $('empty').checked ? 'empty' : 'keep'})).catch(() => {});
+  run();
+}
+</script>
+</body>
+</html>

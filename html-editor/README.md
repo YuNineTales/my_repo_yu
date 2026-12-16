@@ -1,7 +1,99 @@
+# html-editor
+
+HTML 편집 도구 모음이다. 외부 의존성과 네트워크 요청이 없으므로 **폐쇄망 환경에서 이 폴더만 복사해서 사용**할 수 있다.
+다른 폴더나 저장소 루트의 파일을 참조하지 않는다.
+
+| 구성 | 용도 |
+|---|---|
+| **블록 편집기** (`block-editor.html`) | 노션처럼 블록을 쌓아 문서를 그리고, `{{파라미터}}` 자리를 넣어 HTML 템플릿으로 내보낸다 |
+| **param-template** (`param-template.js`) | 템플릿의 `{{파라미터}}`에 DB 값 등을 넣는 치환 엔진 (브라우저·Node) |
+| **html-autoindent** (`html-autoindent.js`) | HTML 코드 입력 중 자동 줄맞춤 + 전체 정렬 컴포넌트 |
+
+## 파일 구성
+
+| 파일 | 설명 |
+|---|---|
+| `block-editor.html` | 블록 편집기. 브라우저로 바로 연다 (예시 문서 포함) |
+| `template-demo.html` | 템플릿 + DB 데이터(JSON) → 완성 화면 시연 |
+| `param-template.js` | `{{파라미터}}` 치환 엔진 |
+| `TEMPLATE-SPEC.md` | `{{파라미터}}` 문법·치환 규칙 규격 (서버 구현 시 기준) |
+| `html-autoindent.js` | 자동 줄맞춤 본체 |
+| `html-autoindent.d.ts` | TypeScript 타입 정의 (선택) |
+| `demo.html` | 자동 줄맞춤 시연 페이지 |
+| `test/run.js` | 자동 줄맞춤 테스트. `node test/run.js` |
+| `test/param-template.test.js` | 치환 엔진 테스트. `node test/param-template.test.js` |
+| `AGENTS.md` | 다른 AI 에이전트용 통합 지침 |
+
+`block-editor.html`과 `template-demo.html`은 같은 폴더의 `html-autoindent.js`, `param-template.js`를 불러오므로 함께 둔다.
+
+# 블록 편집기
+
+## 실행
+
+`block-editor.html`을 브라우저로 연다. 처음 열면 예시 문서(주문 안내 메일)가 들어 있다. 작성 중인 문서는 브라우저 저장소(localStorage)에 자동 보관된다.
+
+## 화면
+
+- **가운데**: 문서. 블록을 위에서 아래로 쌓는다. 블록 왼쪽의 `+`는 블록 추가, `⋮⋮`는 드래그로 이동하거나 클릭해서 메뉴(이동, 복제, 삭제, 종류 바꾸기)를 연다.
+- **오른쪽 — 파라미터 탭**: 파라미터 이름, 샘플 값, 설명을 관리한다. 사용 횟수, 정의되지 않은 파라미터(빨간 표시)를 보여 준다. 이름을 바꾸면 본문 전체에 반영된다.
+- **오른쪽 — HTML 탭**: 내보낼 HTML. `템플릿`은 `{{이름}}`을 그대로 두고, `값 적용`은 샘플 값으로 바꾼 결과다.
+- **상단 미리보기**: 샘플 값을 넣은 완성 화면.
+
+## 입력 방법
+
+| 입력 | 동작 |
+|---|---|
+| `/` | 블록 메뉴. 이어서 글자를 치면 걸러진다 (`/표`, `/제목2`, `/image`) |
+| `{{` | 파라미터 목록. 이름을 치고 Enter, 없는 이름이면 새로 만든다 |
+| `{{이름}}` 직접 입력 | `}}`를 치는 순간 파라미터 칩으로 바뀐다 |
+| `#`, `##`, `###` + 공백 | 제목 1·2·3 |
+| `-` 또는 `*` + 공백 / `1.` + 공백 | 글머리 목록 / 번호 목록 |
+| `>` + 공백 / `---` | 인용 / 구분선 |
+| Enter / Shift+Enter | 새 블록 / 블록 안 줄바꿈 |
+| 빈 목록에서 Enter | 목록 끝내기 |
+| 맨 앞에서 Backspace | 일반 텍스트로 바꾸기, 한 번 더 누르면 위 블록과 합치기 |
+| 글자 선택 | 서식 도구(굵게, 기울임, 밑줄, 취소선, 코드, 링크, 선택한 글자를 파라미터로) |
+| Ctrl+Z / Ctrl+Shift+Z | 되돌리기 / 다시 실행 |
+| 표에서 Tab / Enter | 다음 칸 / 아래 칸 (마지막 행에서 Enter는 행 추가) |
+
+블록 종류: 텍스트, 제목 1·2·3, 글머리 목록, 번호 목록, 인용, 콜아웃(기본·주의·완료), 구분선, 이미지(주소·파일·파라미터), 버튼(링크 주소에 파라미터 가능), 표, 코드.
+
+## 파라미터 규칙 요약
+
+- 형식: `{{이름}}`. 이름은 글자(한글 포함) 또는 `_`로 시작하고 글자·숫자·`_`를 쓴다. 중첩은 `{{customer.name}}`.
+- 내보낸 HTML에는 `{{이름}}`만 남는다. 샘플 값은 편집기 미리보기에만 쓰인다.
+- 값을 넣을 때는 HTML 이스케이프한다. 자세한 규격은 `TEMPLATE-SPEC.md`.
+
+예: `<h2>{{titleName}} 제목</h2>` + `titleName = "가변!"` → `<h2>가변! 제목</h2>`
+
+## 저장과 불러오기
+
+| 기능 | 형식 | 용도 |
+|---|---|---|
+| HTML 복사 / 다운로드 | HTML 템플릿 | 서버·다른 화면에서 값을 넣어 쓰는 결과물 |
+| 저장(.json) | 블록 + 파라미터 정의 | 편집을 이어서 하기 위한 원본. 샘플 값까지 보관 |
+| 불러오기 | `.json` 또는 `.html` | HTML은 블록으로 복원된다 (샘플 값은 비어 있음) |
+
+## 값 넣기 (DB 연동)
+
+```js
+// 브라우저: <script src="param-template.js"></script>
+// Node:     const ParamTemplate = require('./param-template.js');
+const html = ParamTemplate.render(templateHtml, row, { missing: 'empty' });
+```
+
+`template-demo.html`에서 템플릿과 JSON 데이터를 바꿔 가며 결과를 확인할 수 있다.
+
+## 블록 편집기 제한
+
+- 목록 들여쓰기(중첩 목록), 여러 단(칼럼) 배치, 반복 블록(`{{#each}}`)은 지원하지 않는다.
+- 일반 HTML을 불러오면 지원하는 블록 종류로만 변환된다. 지원하지 않는 레이아웃·스타일은 사라진다.
+- 붙여넣기는 서식 없는 글자로 들어간다. 여러 줄은 줄마다 블록이 된다.
+- 이미지 파일은 data URI로 문서 안에 들어가므로 큰 이미지는 HTML 크기를 키운다. 운영에서는 이미지 주소나 `{{imageUrl}}` 파라미터를 권장한다.
+
 # html-autoindent
 
 HTML 입력 시 자동 줄맞춤(들여쓰기)과 문서 전체 정렬을 제공하는 컴포넌트이다.
-외부 의존성과 네트워크 요청이 없으므로 **폐쇄망 환경에서 파일 복사만으로 사용**할 수 있다.
 
 - 버전: 1.0.0
 - 크기: 단일 JS 파일 (빌드 불필요)
@@ -9,19 +101,7 @@ HTML 입력 시 자동 줄맞춤(들여쓰기)과 문서 전체 정렬을 제공
 - 브라우저: `customElements`, `setRangeText`를 지원하는 최신 브라우저 (Chrome, Edge, Firefox, Safari)
 - Node.js: `format()`, `handleKey()`, `highlight()`는 Node에서도 동작한다 (DOM 불필요)
 
-이 폴더(`html-editor/`)만 복사하면 된다. 다른 폴더나 저장소 루트의 파일을 참조하지 않는다.
-
-## 파일 구성
-
-| 파일 | 설명 |
-|---|---|
-| `html-autoindent.js` | 본체. 이 파일 하나만 있으면 동작한다 |
-| `html-autoindent.d.ts` | TypeScript 타입 정의 (선택) |
-| `demo.html` | 시연 페이지. 브라우저로 바로 연다 |
-| `test/run.js` | 단위 테스트. `node test/run.js` |
-| `AGENTS.md` | 다른 AI 에이전트용 통합 지침 |
-
-## 시연
+## 자동 줄맞춤 시연
 
 `demo.html`을 브라우저로 연다. 로컬 파일(`file://`)로 열어도 동작하며 인터넷 연결이 필요 없다.
 데모는 세 가지 사용 방식을 한 화면에 보여준다.
@@ -135,7 +215,8 @@ const pretty = H.format('<div><p>x</p></div>', { indent: 2, maxLineLength: 80 })
 ## 테스트
 
 ```bash
-node test/run.js
+node test/run.js                     # html-autoindent 33개
+node test/param-template.test.js     # param-template 18개
 ```
 
-외부 패키지 없이 Node.js 내장 `assert`만 사용한다. 33개 항목 모두 통과해야 한다.
+외부 패키지 없이 Node.js 내장 `assert`만 사용한다. 모든 항목이 통과해야 한다.

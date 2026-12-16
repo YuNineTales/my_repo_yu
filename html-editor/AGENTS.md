@@ -1,6 +1,7 @@
-# AGENTS.md — html-autoindent 통합 지침
+# AGENTS.md — html-editor 통합 지침
 
-이 문서는 html-autoindent를 다른 UI에 통합하는 AI 에이전트를 위한 지침이다.
+이 문서는 이 폴더의 도구(html-autoindent, 블록 편집기, param-template)를 다른 UI·서버에 적용하는 AI 에이전트를 위한 지침이다.
+1~8장은 html-autoindent(코드 자동 줄맞춤), 9장은 블록 편집기와 `{{파라미터}}` 템플릿이다.
 사람용 설명은 `README.md`를 참고한다. 이 문서와 README가 충돌하면 이 문서를 따른다.
 
 ## 1. 목적
@@ -26,6 +27,11 @@ HTML을 편집하는 화면에 다음 두 기능을 추가한다.
 | `html-autoindent.d.ts` | 아니오 | TypeScript 프로젝트일 때만 복사 |
 | `demo.html` | 아니오 | 시연·수동 확인용 |
 | `test/run.js` | 아니오 | 회귀 테스트 (`node test/run.js`) |
+| `block-editor.html` | 9장 | 블록 편집기 (html-autoindent.js, param-template.js 필요) |
+| `param-template.js` | 9장 | `{{파라미터}}` 치환 엔진 |
+| `TEMPLATE-SPEC.md` | 9장 | 템플릿 문법·치환 규격. 서버 구현의 기준 |
+| `template-demo.html` | 아니오 | 템플릿 + 데이터 → 결과 시연 |
+| `test/param-template.test.js` | 아니오 | 치환 엔진 회귀 테스트 |
 
 ## 4. 통합 방식 선택 규칙
 
@@ -153,3 +159,59 @@ HtmlAutoIndent.defineElement(tagName?) -> CustomElementConstructor | null
 
 옵션: `indent`(2|4|'tab'), `maxLineLength`(기본 80, 0=끔), `autoClose`, `completeCloseTag`, `captureTab`, `formatShortcut` (불리언은 모두 기본 true).
 `_internal`로 시작하는 멤버는 공개 API가 아니므로 사용하지 않는다.
+
+## 9. 블록 편집기와 `{{파라미터}}` 템플릿
+
+### 9.1 역할 분담
+
+| 단계 | 담당 | 결과물 |
+|---|---|---|
+| 화면 설계 | 사람이 `block-editor.html`에서 블록과 `{{파라미터}}`를 배치 | HTML 템플릿, 저장용 `.json` |
+| 값 넣기 | 서버·배치·다른 화면이 `param-template.js` 또는 같은 규격의 구현으로 치환 | 완성 HTML |
+
+규격은 `TEMPLATE-SPEC.md` 하나로 정한다. 다른 언어로 치환을 구현할 때도 그 문서를 따른다.
+
+### 9.2 반드시 지킬 것
+
+- 파라미터 형식은 `{{이름}}` 하나뿐이다. `${이름}`, `{이름}`, `{{{이름}}}`, `{{#each}}` 같은 다른 문법을 추가하지 않는다.
+- 이름 규칙: 첫 글자는 글자 또는 `_`, 이후 글자·숫자·`_`, 중첩은 `.`. 판별은 `ParamTemplate.isValidName()`과 같아야 한다.
+- 값은 **항상 HTML 이스케이프**해서 넣는다. `escape: false`는 사용자가 명시적으로 요청하고, 신뢰할 수 있는 값일 때만 쓴다.
+- `href`, `src`에 URL 전체를 파라미터로 넣는 경우 허용 스킴(`http:`, `https:` 등)을 검사한다 (TEMPLATE-SPEC.md 4장).
+- 운영 출력은 `missing: 'empty'`로 하고, 값이 빠진 이름은 `missingKeys()`로 기록한다. 화면에 `{{이름}}`이 그대로 노출되면 안 된다.
+- 템플릿을 문자열 그대로 `innerHTML`로 넣고 나서 치환하지 않는다. 치환을 끝낸 HTML을 넣는다.
+- 블록 편집기를 다른 화면에 넣을 때는 `block-editor.html`을 iframe으로 띄우거나 별도 페이지로 연다. 내부 코드를 다른 프레임워크로 다시 작성하지 않는다.
+
+### 9.3 서버 연동 예 (Node)
+
+```js
+const fs = require('fs');
+const ParamTemplate = require('./html-editor/param-template.js');
+
+const template = fs.readFileSync('templates/order-mail.html', 'utf8');   // 블록 편집기에서 내보낸 HTML
+function build(row) {                                                     // row = DB 조회 결과 한 행
+  const missing = ParamTemplate.missingKeys(template, row);
+  if (missing.length) console.warn('값 없음:', missing.join(', '));
+  return ParamTemplate.render(template, row, { missing: 'empty' });
+}
+```
+
+DB 컬럼 이름과 파라미터 이름이 다르면 조회 결과를 객체로 바꿀 때 맞춘다. 템플릿의 이름을 DB에 맞춰 바꾸려면 블록 편집기 파라미터 탭에서 이름을 고친다(본문 전체에 반영된다).
+
+### 9.4 검증
+
+1. `node test/param-template.test.js` → `18 passed, 0 failed`
+2. `block-editor.html`에서: `/` 메뉴가 뜨는지, `{{`로 파라미터를 넣을 수 있는지, 미리보기에 샘플 값이 들어가는지 확인한다.
+3. 내보낸 HTML을 `template-demo.html`에 붙여넣고 데이터를 넣어 결과를 확인한다.
+4. 값에 `<img src=x onerror=alert(1)>`를 넣어 글자로 표시되는지(이스케이프) 확인한다.
+5. 개발자 도구 Network 탭에 외부 요청이 없는지 확인한다.
+
+### 9.5 공개 API 요약
+
+```
+ParamTemplate.version                         // '1.0.0'
+ParamTemplate.render(template, data, { missing: 'keep'|'empty', escape: true }) -> string
+ParamTemplate.extract(template) -> string[]   // 쓰인 이름, 처음 나온 순서
+ParamTemplate.missingKeys(template, data) -> string[]
+ParamTemplate.isValidName(name) -> boolean
+ParamTemplate.escapeHtml(value) -> string
+```
