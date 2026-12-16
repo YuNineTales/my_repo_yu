@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>html-autoindent 데모</title>
+<meta name="claude:search" content="HTML 자동 줄맞춤 컴포넌트 html-autoindent의 시연 페이지. 줄 번호와 문법 강조가 있는 편집기에서 입력 중 자동 들여쓰기, 닫는 태그 자동 완성, 문서 전체 정렬과 긴 속성 줄 나누기를 직접 해 보고 미리보기로 확인한다. 기존 textarea에 붙이는 방식과 format 함수의 입출력 비교도 함께 보여 주는 코드 포매터·에디터 데모.">
+<!-- 폐쇄망 데모: 외부 폰트·CDN·네트워크 요청 없음. 같은 폴더의 html-autoindent.js 만 사용 -->
+<style>
+:root{color-scheme:light;--bg:#d5dbe0;--ink:#0b0d0f;--mute:#4d5862;--line:#aab4bd;--acc:#e8251a;--card:#fff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+header{padding:28px 20px 8px;max-width:1240px;margin:auto}
+h1{font-size:40px;line-height:1.05;margin:0 0 8px}
+h1 b{color:var(--acc)}
+header p{margin:0;color:var(--mute);max-width:70ch}
+section{max-width:1240px;margin:20px auto;padding:0 20px}
+h2{font-size:22px;margin:28px 0 4px}
+h2+p{margin:0 0 12px;color:var(--mute)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+button,select{font:inherit;font-size:15px;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media(max-width:820px){.split{grid-template-columns:minmax(0,1fr)}}
+auto-indent-editor{height:460px;--aie-border:var(--line)}
+iframe{width:100%;height:460px;border:1px solid var(--line);border-radius:6px;background:#fff}
+textarea.plain{width:100%;height:220px;font:14px/22px ui-monospace,Menlo,Consolas,"D2Coding",monospace;padding:12px;border:1px solid var(--line);border-radius:6px;tab-size:4;white-space:pre}
+pre.out{margin:0;height:260px;overflow:auto;background:#16191c;color:#eef1f3;font:13px/20px ui-monospace,Menlo,Consolas,monospace;padding:12px;border-radius:6px}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;margin:12px 0 0;padding:0;list-style:none}
+.keys li{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:14px}
+kbd{font:13px ui-monospace,monospace;background:#eef1f3;border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+#msg{color:var(--acc);font-weight:600;font-size:14px}
+footer{max-width:1240px;margin:30px auto;padding:0 20px 30px;color:var(--mute);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>html-autoindent <b>데모</b></h1>
+  <p>HTML 자동 줄맞춤 컴포넌트 시연 페이지. 입력하는 동안 들여쓰기가 맞춰지고, 버튼 한 번으로 문서 전체가 정렬된다. 외부 리소스 없이 이 폴더만으로 동작한다.</p>
+  <ul class="keys">
+    <li><kbd>Enter</kbd> 들여쓰기 유지 · 태그 안으로 한 단계</li>
+    <li><kbd>&gt;</kbd> 닫는 태그 자동 추가</li>
+    <li><kbd>&lt;/</kbd> 닫는 태그 완성 + 줄 정렬</li>
+    <li><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> 들여쓰기·내어쓰기</li>
+    <li><kbd>Shift+Alt+F</kbd> 전체 줄맞춤</li>
+    <li><kbd>Ctrl+Z</kbd> 줄맞춤 되돌리기</li>
+  </ul>
+</header>
+
+<section>
+  <h2>1. 웹 컴포넌트 &lt;auto-indent-editor&gt;</h2>
+  <p>줄 번호 + 문법 강조 + 자동 줄맞춤이 들어 있는 완성형 편집기. 오른쪽은 실시간 미리보기.</p>
+  <div class="bar">
+    <button class="main" id="fmt">전체 줄맞춤</button>
+    <select id="indent" aria-label="들여쓰기">
+      <option value="2">들여쓰기 2칸</option><option value="4">들여쓰기 4칸</option><option value="tab">탭</option>
+    </select>
+    <select id="width" aria-label="줄 길이">
+      <option value="80">줄 길이 80</option><option value="100">줄 길이 100</option><option value="120">줄 길이 120</option><option value="0">속성 나누지 않기</option>
+    </select>
+    <button id="auto" aria-pressed="true">태그 자동 닫기</button>
+    <button id="messy">엉망인 예제 넣기</button>
+    <button id="clear">비우기</button>
+    <span id="msg" role="status"></span>
+  </div>
+  <div class="split">
+    <auto-indent-editor id="ed" indent="2" max-line-length="80" aria-label="데모 HTML 편집기">
+<script type="text/html">
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>데모</title>
+<style>
+body{font-family:sans-serif;margin:24px}
+.card{padding:16px;
+border:1px solid #ccc;border-radius:8px}
+</style></head>
+<body><div class="card"><h2>안녕하세요</h2>
+<p>이 문서는 <b>일부러</b> 줄이 엉망이에요. 위의 <b>전체 줄맞춤</b>을 눌러보세요.</p><ul><li>하나</li><li>둘</li>
+<li>셋</li></ul><a href="https://example.com/very/long/path/to/page" class="link primary" target="_blank" rel="noopener noreferrer">긴 속성 링크</a>
+<input type="email" id="mail" name="mail" placeholder="이메일 주소를 입력하세요" required autocomplete="email">
+<button onclick="hi()">눌러보기</button></div>
+<script>
+function hi(){
+const el=document.querySelector('h2');
+if(el){
+el.textContent='줄맞춤 완료!';
+}
+}
+<\/script></body></html>
+</script>
+    </auto-indent-editor>
+    <iframe id="frame" sandbox="allow-scripts" title="미리보기"></iframe>
+  </div>
+</section>
+
+<section>
+  <h2>2. 기존 textarea 에 붙이기 — attach()</h2>
+  <p>이미 있는 UI의 &lt;textarea&gt;에 키 동작만 추가한다. 화면 요소는 하나도 늘지 않는다. 직접 타이핑해 보자.</p>
+  <textarea class="plain" id="plain" spellcheck="false" aria-label="일반 textarea">&lt;ul&gt;
+  &lt;li&gt;여기서 Enter, &amp;gt;, &amp;lt;/ 를 눌러보세요&lt;/li&gt;
+&lt;/ul&gt;
+</textarea>
+</section>
+
+<section>
+  <h2>3. 순수 함수 — format()</h2>
+  <p>DOM 없이 문자열만 바꾼다. 서버(Node)나 저장 직전 정리에도 쓸 수 있다. 왼쪽을 고치면 오른쪽이 바로 바뀐다.</p>
+  <div class="split">
+    <textarea class="plain" id="fin" spellcheck="false" aria-label="format 입력" style="height:260px">&lt;nav&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="/"&gt;홈&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="/docs" class="nav-link active" data-track="docs-menu" aria-current="page"&gt;문서&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;&lt;/nav&gt;</textarea>
+    <pre class="out" id="fout" aria-live="polite"></pre>
+  </div>
+</section>
+
+<footer>html-autoindent <span id="ver"></span> · 의존성 없음 · 네트워크 요청 없음</footer>
+
+<script src="./html-autoindent.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  HtmlAutoIndent.defineElement();               // <auto-indent-editor> 등록
+  $('ver').textContent = 'v' + HtmlAutoIndent.version;
+
+  const ed = $('ed');
+  const MESSY = ed.value;
+  let t, nt;
+  const note = s => { $('msg').textContent = s; clearTimeout(nt); nt = setTimeout(() => $('msg').textContent = '', 2500); };
+  const preview = () => { clearTimeout(t); t = setTimeout(() => { $('frame').srcdoc = ed.value; }, 300); };
+  ed.addEventListener('input', preview);
+  preview();
+
+  $('fmt').onclick = () => note(ed.format() ? '전체 줄맞춤 완료 · Ctrl+Z로 되돌리기' : '이미 줄이 맞춰져 있어요');
+  $('indent').onchange = e => { ed.setAttribute('indent', e.target.value); ed.format(); preview(); };
+  $('width').onchange = e => { ed.setAttribute('max-line-length', e.target.value); ed.format(); preview(); };
+  $('auto').onclick = e => {
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    e.currentTarget.setAttribute('aria-pressed', on);
+    ed.setAttribute('auto-close', on);
+  };
+  $('messy').onclick = () => { ed.value = MESSY; preview(); note('예제를 넣었어요'); };
+  $('clear').onclick = () => { ed.value = ''; ed.focus(); preview(); };
+
+  // 2. 기존 textarea 에 기능만 부착
+  HtmlAutoIndent.attach($('plain'), { indent: 2 });
+
+  // 3. 순수 함수
+  const run = () => { $('fout').textContent = HtmlAutoIndent.format($('fin').value, { indent: 2, maxLineLength: 60 }); };
+  $('fin').addEventListener('input', run);
+  run();
+}
+</script>
+</body>
+</html>

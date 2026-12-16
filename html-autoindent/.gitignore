@@ -1,0 +1,4 @@
+# html-autoindent
+*.zip
+node_modules/
+*.log
