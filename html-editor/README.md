@@ -17,6 +17,7 @@ HTML 편집 도구 모음이다. 외부 의존성과 네트워크 요청이 없�
 | `template-demo.html` | 템플릿 + DB 데이터(JSON) → 완성 화면 시연 |
 | `param-template.js` | `{{파라미터}}` 치환 엔진 |
 | `TEMPLATE-SPEC.md` | `{{파라미터}}` 문법·치환 규칙 규격 (서버 구현 시 기준) |
+| `MAILING-NOTES.md` | 메일 발송용 참고: DB 여러 행을 표에 넣는 반복 행 설계안(미구현), 메일 HTML 주의점 |
 | `html-autoindent.js` | 자동 줄맞춤 본체 |
 | `html-autoindent.d.ts` | TypeScript 타입 정의 (선택) |
 | `demo.html` | 자동 줄맞춤 시연 페이지 |
@@ -87,7 +88,7 @@ const html = ParamTemplate.render(templateHtml, row, { missing: 'empty' });
 
 ## 블록 편집기 제한
 
-- 목록 들여쓰기(중첩 목록), 여러 단(칼럼) 배치, 반복 블록(`{{#each}}`)은 지원하지 않는다.
+- 목록 들여쓰기(중첩 목록), 여러 단(칼럼) 배치, 반복 행(DB 여러 행)은 지원하지 않는다. 반복 행 설계안은 `MAILING-NOTES.md` 참고.
 - 일반 HTML을 불러오면 지원하는 블록 종류로만 변환된다. 지원하지 않는 레이아웃·스타일은 사라진다.
 - 붙여넣기는 서식 없는 글자로 들어간다. 여러 줄은 줄마다 블록이 된다.
 - 이미지 파일은 data URI로 문서 안에 들어가므로 큰 이미지는 HTML 크기를 키운다. 운영에서는 이미지 주소나 `{{imageUrl}}` 파라미터를 권장한다.

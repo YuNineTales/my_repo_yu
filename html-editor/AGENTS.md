@@ -32,6 +32,7 @@ HTML을 편집하는 화면에 다음 두 기능을 추가한다.
 | `TEMPLATE-SPEC.md` | 9장 | 템플릿 문법·치환 규격. 서버 구현의 기준 |
 | `template-demo.html` | 아니오 | 템플릿 + 데이터 → 결과 시연 |
 | `test/param-template.test.js` | 아니오 | 치환 엔진 회귀 테스트 |
+| `MAILING-NOTES.md` | 참고 | 메일 발송·DB 여러 행 반복 행 설계안 (**미구현**) |
 
 ## 4. 통합 방식 선택 규칙
 
@@ -179,6 +180,7 @@ HtmlAutoIndent.defineElement(tagName?) -> CustomElementConstructor | null
 - `href`, `src`에 URL 전체를 파라미터로 넣는 경우 허용 스킴(`http:`, `https:` 등)을 검사한다 (TEMPLATE-SPEC.md 4장).
 - 운영 출력은 `missing: 'empty'`로 하고, 값이 빠진 이름은 `missingKeys()`로 기록한다. 화면에 `{{이름}}`이 그대로 노출되면 안 된다.
 - 템플릿을 문자열 그대로 `innerHTML`로 넣고 나서 치환하지 않는다. 치환을 끝낸 HTML을 넣는다.
+- `MAILING-NOTES.md`의 `data-each`, `data-empty`는 **설계안이며 아직 동작하지 않는다.** 구현 요청 없이 이 문법을 쓰는 템플릿이나 코드를 만들지 않는다. DB 여러 행을 넣어야 하면 사용자에게 먼저 알린다.
 - 블록 편집기를 다른 화면에 넣을 때는 `block-editor.html`을 iframe으로 띄우거나 별도 페이지로 연다. 내부 코드를 다른 프레임워크로 다시 작성하지 않는다.
 
 ### 9.3 서버 연동 예 (Node)
