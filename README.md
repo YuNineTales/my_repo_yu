@@ -7,8 +7,7 @@
 | 폴더 | 설명 | 대상 환경 |
 | --- | --- | --- |
 | [`electron-offline-starter/`](electron-offline-starter/) | npm 없이 개발·실행·패키징하는 Electron 기본 구성 + 로컬 LLM 용 README | 오프라인 Windows (Node 24) |
-| [`html-autoindent/`](html-autoindent/) | HTML 자동 줄맞춤 컴포넌트 (textarea 부착·웹 컴포넌트·format 함수) + 데모 + 에이전트용 AGENTS.md | 폐쇄망 브라우저 / Node |
-| [`html-editor/`](html-editor/) | 단일 파일 HTML 편집기 (자동 줄맞춤·문법 강조·미리보기) 시제품 | 브라우저 (글꼴만 온라인, 없으면 시스템 글꼴) |
+| [`html-editor/`](html-editor/) | HTML 자동 줄맞춤 컴포넌트(html-autoindent) + 시연 페이지 + 에이전트용 AGENTS.md | 폐쇄망 브라우저 / Node |
 
 ## 규칙
 

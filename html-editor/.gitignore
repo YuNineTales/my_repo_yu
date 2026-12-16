@@ -1,2 +1,4 @@
 # html-editor
+*.zip
+node_modules/
 *.log
